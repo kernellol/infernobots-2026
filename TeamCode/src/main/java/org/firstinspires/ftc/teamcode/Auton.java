@@ -11,6 +11,7 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.geometry.BezierLine;
 import com.pedropathing.geometry.Pose;
 import com.pedropathing.paths.Path;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
@@ -27,6 +28,7 @@ import java.util.Map;
  * 2. Path Storage: HashMap storing preset waypoints mapped to alliance start positions ("RED_NEAR", "BLUE_FAR", etc.).
  * 3. Modular Coordinate Methods: Helper method driveToPose for target vector coordinates.
  * 4. State Machine Integration: Dynamic execution of paths based on selected alliance and location.
+ * 5. Limelight Vision & Fused Pose Integration: Blends Limelight vision and PedroPathing odometry based on confidence weighting.
  */
 @Configurable
 @Autonomous(name = "Biobuzz Main Auton", group = "Main")
@@ -35,20 +37,16 @@ public class Auton extends LinearOpMode {
     // =========================================================================
     // 1. ALLIANCE & STARTING LOCATION SELECTION
     // =========================================================================
-    public enum Alliance {
-        RED, BLUE
-    }
-
     public enum StartLocation {
         NEAR, FAR
     }
 
-    public static Alliance alliance = Alliance.BLUE;
+    public static MyRobot.Alliance alliance = MyRobot.Alliance.BLUE;
     public static StartLocation startLocation = StartLocation.FAR;
 
     // Static pose storage for hand-off to TeleOp
     public static Pose savedAutonEndPose = new Pose(0, 0, 0);
-    public static Alliance savedAlliance = Alliance.BLUE;
+    public static MyRobot.Alliance savedAlliance = MyRobot.Alliance.BLUE;
 
     // =========================================================================
     // 2. POSITION & PATH STORAGE PLACEHOLDERS
@@ -80,9 +78,10 @@ public class Auton extends LinearOpMode {
 
     private AutonState currentState = AutonState.INIT;
 
-    // Robot & PedroPathing References
+    // Robot & Subsystem References
     private MyRobot robotContext;
     private Follower follower;
+    private LimelightLocalizer limelightLocalizer;
 
     @Override
     public void runOpMode() {
@@ -96,17 +95,27 @@ public class Auton extends LinearOpMode {
 
         follower = MyRobot.follower;
 
+        // Initialize Limelight Vision Camera
+        try {
+            Limelight3A limelight = hardwareMap.get(Limelight3A.class, "limelight");
+            limelightLocalizer = new LimelightLocalizer(limelight);
+            limelightLocalizer.setPipeline(0);
+            limelightLocalizer.start();
+        } catch (Exception e) {
+            limelightLocalizer = null;
+        }
+
         // Populate preset path waypoints in pathStorage HashMap
         loadAutonPaths();
 
         // ---------------------------------------------------------------------
-        // INIT LOOP: Gamepad Alliance & Starting Location Selection
+        // INIT LOOP: Gamepad Alliance & Starting Location Selection & Vision Check
         // ---------------------------------------------------------------------
         while (opModeInInit()) {
             if (gamepad2.left_bumper) {
-                alliance = Alliance.BLUE;
+                alliance = MyRobot.Alliance.BLUE;
             } else if (gamepad2.right_bumper) {
-                alliance = Alliance.RED;
+                alliance = MyRobot.Alliance.RED;
             }
 
             if (gamepad2.dpad_up) {
@@ -119,6 +128,19 @@ public class Auton extends LinearOpMode {
             telemetry.addData("Selected Alliance", alliance.name());
             telemetry.addData("Selected Start Location", startLocation.name());
             telemetry.addData("Active Path Key", getAlliancePathKey());
+
+            if (limelightLocalizer != null) {
+                Pose llPose = limelightLocalizer.getCorrectedPoseInInches();
+                if (llPose != null) {
+                    telemetry.addData("Limelight Vision Pose", "X: %.1f, Y: %.1f, H: %.1f deg",
+                            llPose.getX(), llPose.getY(), Math.toDegrees(llPose.getHeading()));
+                    telemetry.addData("Limelight Confidence", "%.2f", limelightLocalizer.getConfidence());
+                } else {
+                    telemetry.addData("Limelight Vision Pose", "No target detected");
+                }
+            } else {
+                telemetry.addData("Limelight Status", "Not configured / unavailable");
+            }
             telemetry.update();
         }
 
@@ -148,9 +170,16 @@ public class Auton extends LinearOpMode {
         while (opModeIsActive() && !isStopRequested()) {
             if (follower != null) {
                 follower.update();
-                Pose p = follower.getPose();
-                if (p != null) {
-                    updateCurrentPosition(p.getX(), p.getY(), p.getHeading());
+                Pose odoPose = follower.getPose();
+
+                // Compute fused pose combining odometry and Limelight confidence weighting
+                Pose fusedPose = (limelightLocalizer != null) ? limelightLocalizer.getFusedPose(odoPose) : odoPose;
+
+                if (fusedPose != null) {
+                    if (limelightLocalizer != null && limelightLocalizer.getConfidence() > 0.0) {
+                        follower.setPose(fusedPose);
+                    }
+                    updateCurrentPosition(fusedPose.getX(), fusedPose.getY(), fusedPose.getHeading());
                 }
             }
 
@@ -168,10 +197,23 @@ public class Auton extends LinearOpMode {
 
             // Telemetry Status
             telemetry.addData("Auton State", currentState);
-            telemetry.addData("Robot Estimated X", currentX);
-            telemetry.addData("Robot Estimated Y", currentY);
+            telemetry.addData("Robot Fused X", currentX);
+            telemetry.addData("Robot Fused Y", currentY);
             telemetry.addData("Robot Heading (deg)", Math.toDegrees(currentHeadingRad));
+
+            if (limelightLocalizer != null) {
+                telemetry.addData("AprilTag Sees Target", limelightLocalizer.seesAprilTag());
+                telemetry.addData("Limelight Confidence", limelightLocalizer.getConfidence());
+            }
+
             telemetry.update();
+        }
+
+        // Clean up Limelight stream on opmode exit
+        if (limelightLocalizer != null) {
+            try {
+                limelightLocalizer.stop();
+            } catch (Exception ignored) {}
         }
     }
 
@@ -228,12 +270,8 @@ public class Auton extends LinearOpMode {
 
     /**
      * Placeholder method to drive the robot directly to a target coordinate vector.
-     * 
-     * TODO: Integrate with RoadRunner, FTC-Lib trajectory followers, or internal odometry PID localizer.
      */
     public void driveToPose(double targetX, double targetY, double targetHeading) {
-        // TODO: Calculate distance delta: dx = targetX - currentX, dy = targetY - currentY
-        // TODO: Pass targetPose to follower / drivetrain PID controller
         if (follower != null) {
             Pose target = new Pose(targetX, targetY, targetHeading);
             Path p = new Path(new BezierLine(new Pose(currentX, currentY, currentHeadingRad), target));
@@ -245,7 +283,7 @@ public class Auton extends LinearOpMode {
      * Mirrors coordinates for RED alliance (X -> 144 - X, Heading -> PI - Heading).
      */
     public Pose mirrorForAlliance(double x, double y, double heading) {
-        if (alliance == Alliance.BLUE) {
+        if (alliance == MyRobot.Alliance.BLUE) {
             return new Pose(x, y, heading);
         } else {
             return new Pose(144.0 - x, y, Math.PI - heading);

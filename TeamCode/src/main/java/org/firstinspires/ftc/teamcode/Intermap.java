@@ -17,6 +17,26 @@ public class Intermap {
         return keys.isEmpty();
     }
 
+    public int size() {
+        return keys.size();
+    }
+
+    public double getKey(int index) {
+        return keys.get(index);
+    }
+
+    public double getValue(int index) {
+        return values.get(index);
+    }
+
+    public ArrayList<Double> getKeys() {
+        return keys;
+    }
+
+    public ArrayList<Double> getValues() {
+        return values;
+    }
+
     public void clear() {
         keys.clear();
         values.clear();

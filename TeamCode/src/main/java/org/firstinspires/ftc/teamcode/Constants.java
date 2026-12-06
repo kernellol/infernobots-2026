@@ -18,8 +18,34 @@ public class Constants {
     }
 
     public static class Target {
-        // High goal or target location on the field
-        public static Pose position = new Pose(0, 0, 0);
+        // The 4 Hive Target Positions on the field (Blue / Red Side Hives)
+        public static Pose blueHive1 = new Pose(96.73, 62.60, 0);   // Blue Main Hive
+        public static Pose blueHive2 = new Pose(96.73, 81.40, 0);  // Blue Far Hive
+        public static Pose redHive1 = new Pose(47.27, 62.60, 0);  // Red Main Hive
+        public static Pose redHive2 = new Pose(47.27, 81.40, 0); // Red Far Hive
+
+        // Primary Target positions for Blue and Red field sides
+        public static Pose blueTarget = blueHive1;
+        public static Pose redTarget = redHive1;
+
+        /**
+         * Dynamically selects the active Hive target based on the robot's Y position
+         * (checking if the robot is aligned with the upper Hive 2 vs lower Hive 1 target).
+         *
+         * @param robotPose Current pose of the robot
+         * @return Upper Hive (Hive 2) if robot Y > 72.0, otherwise Lower Hive (Hive 1)
+         */
+        public static Pose getTargetForPose(Pose robotPose, MyRobot.Alliance alliance) {
+            if (robotPose == null) return blueHive1;
+
+            boolean isUpperField = robotPose.getY() > 72.0;
+
+            if (alliance == MyRobot.Alliance.BLUE) {
+                return isUpperField ? blueHive2 : blueHive1;
+            } else {
+                return isUpperField ? redHive2 : redHive1;
+            }
+        }
     }
 
     public static class Shooter {
@@ -28,7 +54,7 @@ public class Constants {
         public static Intermap distanceToTimeOfFlight = new Intermap();
 
         // Fallback values if Intermaps are unpopulated
-        public static double defaultSpeed = 2000.0; // ticks/sec or RPM
+        public static double defaultSpeed = 2000.0; // ticks/sec
         public static double defaultTimeOfFlight = 0.5; // seconds
     }
 }

@@ -14,6 +14,10 @@ import org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem;
  * MyRobot class that extends RobotContext to include robot-specific subsystems.
  */
 public class MyRobot extends RobotContext {
+
+    public enum Alliance {
+        RED, BLUE
+    }
     public static Follower follower = null;
 
     public final HardwareMap HARDWARE_MAP;

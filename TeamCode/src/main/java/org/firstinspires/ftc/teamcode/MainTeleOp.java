@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
+import static org.firstinspires.ftc.teamcode.MyRobot.follower;
+
 import com.arcrobotics.ftclib.command.CommandScheduler;
 import com.arcrobotics.ftclib.command.RunCommand;
 import com.arcrobotics.ftclib.command.button.Trigger;
@@ -8,10 +10,10 @@ import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
 import com.jumpypants.murphy.states.StateMachine;
 import com.pedropathing.geometry.Pose;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
-//import org.firstinspires.ftc.teamcode.commandGroups.ShootOnTheMoveCommandGroup;
 import org.firstinspires.ftc.teamcode.commands.IntakeCommand;
 import org.firstinspires.ftc.teamcode.commands.ShootCommand;
 import org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem;
@@ -22,6 +24,9 @@ public class MainTeleOp extends LinearOpMode {
     // public static IntakeSubsystem.TeamColor ALLIANCE_COLOR = IntakeSubsystem.TeamColor.RED;
     StateMachine stateMachine;
 
+    public static LimelightLocalizer limelightLocalizer;
+    private final float manualIntakeControlFactor = 0.7f;
+
     @Override
     public void runOpMode() {
         MyRobot robotContext = new MyRobot(
@@ -31,9 +36,6 @@ public class MainTeleOp extends LinearOpMode {
                 gamepad2
         );
         TelemetryManager telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
-
-        // Configure alliance color for intake subsystem and other team-specific features
-//        robotContext.intakeSubsystem.setTeamColor(ALLIANCE_COLOR);
 
         CommandScheduler.getInstance().reset();
         CommandScheduler.getInstance().registerSubsystem(
@@ -56,24 +58,11 @@ public class MainTeleOp extends LinearOpMode {
 
         // Bind ShootCommand to gamepad1 right trigger
         new Trigger(() -> gamepad1.right_trigger > 0.2)
-                .whileActiveContinuous(new ShootCommand(robotContext.shooterSubsystem, 50.0, 10.0));
+                .whileActiveContinuous(new ShootCommand(robotContext.shooterSubsystem, 2000.0, 10.0, 100));
 
-        //        ShootOnTheMoveCommandGroup shootOnTheMoveCommandGroup = new ShootOnTheMoveCommandGroup(
-//                robotContext.shooterSubsystem,
-//                robotContext.driveSubsystem,
-//                robotContext.odometrySubsystem,
-//                telemetry,
-//                () -> Math.pow(gamepad1.left_stick_x, 3),
-//                () -> Math.pow(-gamepad1.left_stick_y, 3)
-//        );
-
-        // Bind ShootOnTheMoveCommandGroup to gamepad1 right trigger
-//        new Trigger(() -> gamepad1.right_trigger > 0.2)
-//                .whileActiveContinuous(shootOnTheMoveCommandGroup);
-//
         // Bind IntakeCommand to gamepad1 left trigger
-        new Trigger(() -> gamepad1.left_trigger > 0.2)
-                .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> 10));
+        new Trigger(() -> true)
+                .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad1.left_trigger));
 
         Pose startingPose = new Pose(0, 0, Math.PI / 2);
         robotContext.driveSubsystem.setStartingPose(startingPose);
@@ -82,6 +71,14 @@ public class MainTeleOp extends LinearOpMode {
 
         robotContext.driveSubsystem.switchToTeleOp();
 
+        try {
+            limelightLocalizer = new LimelightLocalizer(hardwareMap.get(Limelight3A.class, "limelight"));
+            limelightLocalizer.setPipeline(0);
+            limelightLocalizer.start();
+        } catch (Exception e) {
+            limelightLocalizer = null;
+        }
+
         while (opModeIsActive()) {
             CommandScheduler.getInstance().run();
 
@@ -89,24 +86,33 @@ public class MainTeleOp extends LinearOpMode {
                 stateMachine.step();
             }
 
-            Pose currentPose = robotContext.driveSubsystem.getPose();
-//            Pose odoPose = robotContext.odometrySubsystem.getWeightedPose();
+            Pose odoPose = robotContext.driveSubsystem.getPose();
+            Pose fusedPose = (limelightLocalizer != null) ? limelightLocalizer.getFusedPose(odoPose) : odoPose;
+            Pose currentPoseLL = (limelightLocalizer != null) ? limelightLocalizer.getCorrectedPoseInInches() : null;
 
             if (gamepad1.triangle) {
                 robotContext.driveSubsystem.setPose(startingPose);
             }
 
-            // telemetry.addData("Alliance Color", ALLIANCE_COLOR);
-//            telemetry.addData("Enemy Ball Detected", robotContext.intakeSubsystem.isEnemyBallDetected());
-            telemetry.addData("x pos", currentPose.getX());
-            telemetry.addData("y pos", currentPose.getY());
-            telemetry.addData("heading pos", currentPose.getHeading());
+            // Circle button sets odometry pose to current Limelight vision pose (currentPoseLL)
+            if (gamepad1.circle && currentPoseLL != null) {
+                robotContext.driveSubsystem.setPose(currentPoseLL);
+            }
 
-//            if (odoPose != null) {
-//                telemetry.addData("odo x pos", odoPose.getX());
-//                telemetry.addData("odo y pos", odoPose.getY());
-//                telemetry.addData("odo heading pos", odoPose.getHeading());
-//            }
+            telemetry.addData("x pos (fused)", fusedPose.getX());
+            telemetry.addData("y pos (fused)", fusedPose.getY());
+            telemetry.addData("heading pos (fused)", fusedPose.getHeading());
+            if (currentPoseLL != null) {
+                telemetry.addData("ll x pos", currentPoseLL.getX());
+                telemetry.addData("ll y pos", currentPoseLL.getY());
+            }
+            if (limelightLocalizer != null) {
+                telemetry.addData("AprilTag Sees Target", limelightLocalizer.seesAprilTag());
+                telemetry.addData("Active Pipeline", limelightLocalizer.getCurrentPipeline());
+                telemetry.addData("Limelight Confidence", limelightLocalizer.getConfidence());
+            }
+            telemetry.addData("shooter speed", robotContext.shooterSubsystem.getVelocity());
+            telemetry.addData("target shooter speed", robotContext.shooterSubsystem.getTargetVelocity());
 
             telemetry.update();
         }

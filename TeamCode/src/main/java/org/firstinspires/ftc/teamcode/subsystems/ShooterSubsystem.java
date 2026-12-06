@@ -3,11 +3,14 @@ package org.firstinspires.ftc.teamcode.subsystems;
 import com.arcrobotics.ftclib.command.Subsystem;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
 public class ShooterSubsystem implements Subsystem {
     private final DcMotorEx shooterMotor;
-    private final DcMotorEx transferMotor;
+    private final DcMotorEx transferMotor; //28 ticks per revolution
     private double targetVelocity = 0.0;
 
     public ShooterSubsystem(HardwareMap hardwareMap) {
@@ -17,6 +20,7 @@ public class ShooterSubsystem implements Subsystem {
         transferMotor = hardwareMap.get(DcMotorEx.class, "transferMotor");
         transferMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         transferMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        transferMotor.setDirection(DcMotorSimple.Direction.REVERSE);
     }
 
     public ShooterSubsystem() {
@@ -42,10 +46,6 @@ public class ShooterSubsystem implements Subsystem {
 
     public boolean isAtTargetVelocity(double toleranceTicksPerSec) {
         return Math.abs(getVelocity() - targetVelocity) <= toleranceTicksPerSec;
-    }
-
-    public boolean isAtTargetVelocity() {
-        return isAtTargetVelocity(50.0);
     }
 
     public void setTransferPower(double power) {
