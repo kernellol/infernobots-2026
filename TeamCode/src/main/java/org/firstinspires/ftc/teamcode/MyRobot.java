@@ -11,14 +11,17 @@ import org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem;
 
 /**
- * MyRobot class that extends RobotContext to include robot-specific subsystems.
+ * MyRobot class that extends RobotContext to include robot-specific subsystems and Alliance configuration.
  */
 public class MyRobot extends RobotContext {
 
     public enum Alliance {
         RED, BLUE
     }
+
     public static Follower follower = null;
+
+    private Alliance alliance = Alliance.BLUE;
 
     public final HardwareMap HARDWARE_MAP;
     public final DriveSubsystem driveSubsystem;
@@ -41,5 +44,13 @@ public class MyRobot extends RobotContext {
         this.shooterSubsystem = new ShooterSubsystem(hardwareMap);
         this.intakeSubsystem = new IntakeSubsystem(hardwareMap);
         follower = driveSubsystem.getFollower();
+    }
+
+    public Alliance getAlliance() {
+        return alliance;
+    }
+
+    public void setAlliance(Alliance alliance) {
+        this.alliance = alliance;
     }
 }

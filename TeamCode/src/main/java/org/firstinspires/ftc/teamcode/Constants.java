@@ -29,14 +29,15 @@ public class Constants {
         public static Pose redTarget = redHive1;
 
         /**
-         * Dynamically selects the active Hive target based on the robot's Y position
+         * Dynamically selects the active Hive target based on Alliance and robot's Y position
          * (checking if the robot is aligned with the upper Hive 2 vs lower Hive 1 target).
          *
          * @param robotPose Current pose of the robot
-         * @return Upper Hive (Hive 2) if robot Y > 72.0, otherwise Lower Hive (Hive 1)
+         * @param alliance  Current Alliance (BLUE vs RED)
+         * @return Selected Hive Pose
          */
         public static Pose getTargetForPose(Pose robotPose, MyRobot.Alliance alliance) {
-            if (robotPose == null) return blueHive1;
+            if (robotPose == null) return (alliance == MyRobot.Alliance.BLUE) ? blueHive1 : redHive1;
 
             boolean isUpperField = robotPose.getY() > 72.0;
 
@@ -45,6 +46,10 @@ public class Constants {
             } else {
                 return isUpperField ? redHive2 : redHive1;
             }
+        }
+
+        public static Pose getTargetForPose(Pose robotPose) {
+            return getTargetForPose(robotPose, MyRobot.Alliance.BLUE);
         }
     }
 

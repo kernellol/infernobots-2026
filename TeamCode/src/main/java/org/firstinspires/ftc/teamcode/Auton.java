@@ -2,11 +2,13 @@ package org.firstinspires.ftc.teamcode;
 
 import androidx.annotation.NonNull;
 
+import com.arcrobotics.ftclib.command.Command;
+import com.arcrobotics.ftclib.command.CommandBase;
+import com.arcrobotics.ftclib.command.CommandScheduler;
+import com.arcrobotics.ftclib.command.ParallelCommandGroup;
+import com.arcrobotics.ftclib.command.SequentialCommandGroup;
+import com.arcrobotics.ftclib.command.WaitCommand;
 import com.bylazar.configurables.annotations.Configurable;
-import com.jumpypants.murphy.tasks.SequentialTask;
-import com.jumpypants.murphy.tasks.Task;
-import com.jumpypants.murphy.tasks.WaitTask;
-import com.jumpypants.murphy.util.RobotContext;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.geometry.BezierLine;
 import com.pedropathing.geometry.Pose;
@@ -14,6 +16,10 @@ import com.pedropathing.paths.Path;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+
+import org.firstinspires.ftc.teamcode.commands.IntakeCommand;
+import org.firstinspires.ftc.teamcode.commands.ShootIfSeesTagCommand;
+import org.firstinspires.ftc.teamcode.subsystems.DriveSubsystem;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,10 +30,10 @@ import java.util.Map;
  * Modular FTC Autonomous Framework for Biobuzz.
  * 
  * Features:
- * 1. Pose/Position Placeholders: Track current estimated robot position (X, Y, Heading).
- * 2. Path Storage: HashMap storing preset waypoints mapped to alliance start positions ("RED_NEAR", "BLUE_FAR", etc.).
- * 3. Modular Coordinate Methods: Helper method driveToPose for target vector coordinates.
- * 4. State Machine Integration: Dynamic execution of paths based on selected alliance and location.
+ * 1. Pose Tracking: Track current estimated robot position directly via Pose object.
+ * 2. Path Storage: HashMap storing preset waypoints mapped to alliance start positions ("RED_LEFT", "BLUE_RIGHT", "BLUE_LEFT_SOLO", etc.).
+ * 3. Trust Partner Toggle: Configures shared partner pathing vs solo full autonomous pathing.
+ * 4. Command Scheduler Integration: Uses FTCLib Commands and CommandGroups for autonomous execution.
  * 5. Limelight Vision & Fused Pose Integration: Blends Limelight vision and PedroPathing odometry based on confidence weighting.
  */
 @Configurable
@@ -35,14 +41,15 @@ import java.util.Map;
 public class Auton extends LinearOpMode {
 
     // =========================================================================
-    // 1. ALLIANCE & STARTING LOCATION SELECTION
+    // 1. ALLIANCE & STARTING LOCATION & PARTNER TRUST SELECTION
     // =========================================================================
     public enum StartLocation {
-        NEAR, FAR
+        LEFT, RIGHT
     }
 
     public static MyRobot.Alliance alliance = MyRobot.Alliance.BLUE;
-    public static StartLocation startLocation = StartLocation.FAR;
+    public static StartLocation startLocation = StartLocation.LEFT;
+    public static boolean trustPartner = true; // Toggle: true = shared auton, false = solo full auton
 
     // Static pose storage for hand-off to TeleOp
     public static Pose savedAutonEndPose = new Pose(0, 0, 0);
@@ -51,16 +58,13 @@ public class Auton extends LinearOpMode {
     // =========================================================================
     // 2. POSITION & PATH STORAGE PLACEHOLDERS
     // =========================================================================
-    // Lightweight Pose tracking variables (X, Y in inches, Heading in radians)
-    private double currentX = 0.0;
-    private double currentY = 0.0;
-    private double currentHeadingRad = 0.0;
+    private Pose currentPose = new Pose(0, 0, 0);
 
     // Default landmark poses (in field-centric inches and radians)
-    private final Pose START_POSE_FAR = new Pose(57, 8.5, 0.5 * Math.PI);
-    private final Pose START_POSE_NEAR = new Pose(12, 8.5, 0.5 * Math.PI);
+    private final Pose START_POSE_LEFT = new Pose(8.5, 132, 0.5 * Math.PI);
+    private final Pose START_POSE_RIGHT = new Pose(8.5, 12, 0.5 * Math.PI);
 
-    // Structural Collection storing preset movement paths mapped to starting keys ("RED_FAR", "BLUE_NEAR", etc.)
+    // Structural Collection storing preset movement paths mapped to starting keys ("RED_LEFT", "BLUE_RIGHT", "BLUE_LEFT_SOLO", etc.)
     private final Map<String, List<Pose>> pathStorage = new HashMap<>();
     private final List<Path> generatedPedroPaths = new ArrayList<>();
 
@@ -92,8 +96,17 @@ public class Auton extends LinearOpMode {
                 gamepad1,
                 gamepad2
         );
+        robotContext.setAlliance(alliance);
 
         follower = MyRobot.follower;
+
+        // Register Subsystems with FTCLib CommandScheduler
+        CommandScheduler.getInstance().reset();
+        CommandScheduler.getInstance().registerSubsystem(
+                robotContext.driveSubsystem,
+                robotContext.shooterSubsystem,
+                robotContext.intakeSubsystem
+        );
 
         // Initialize Limelight Vision Camera
         try {
@@ -109,7 +122,7 @@ public class Auton extends LinearOpMode {
         loadAutonPaths();
 
         // ---------------------------------------------------------------------
-        // INIT LOOP: Gamepad Alliance & Starting Location Selection & Vision Check
+        // INIT LOOP: Gamepad Alliance, Starting Location, Partner Trust & Vision Check
         // ---------------------------------------------------------------------
         while (opModeInInit()) {
             if (gamepad2.left_bumper) {
@@ -118,15 +131,25 @@ public class Auton extends LinearOpMode {
                 alliance = MyRobot.Alliance.RED;
             }
 
-            if (gamepad2.dpad_up) {
-                startLocation = StartLocation.NEAR;
-            } else if (gamepad2.dpad_down) {
-                startLocation = StartLocation.FAR;
+            if (gamepad2.dpad_left) {
+                startLocation = StartLocation.LEFT;
+            } else if (gamepad2.dpad_right) {
+                startLocation = StartLocation.RIGHT;
             }
+
+            // Gamepad2 A / B toggles partner trust (A = Trust / Shared, B = No Trust / Solo)
+            if (gamepad2.a) {
+                trustPartner = true;
+            } else if (gamepad2.b) {
+                trustPartner = false;
+            }
+
+            robotContext.setAlliance(alliance);
 
             telemetry.addLine("=== BIOBUZZ AUTONOMOUS FRAMEWORK ===");
             telemetry.addData("Selected Alliance", alliance.name());
             telemetry.addData("Selected Start Location", startLocation.name());
+            telemetry.addData("Trust Alliance Partner (A/B)", trustPartner ? "YES (Shared)" : "NO (Solo Full Auton)");
             telemetry.addData("Active Path Key", getAlliancePathKey());
 
             if (limelightLocalizer != null) {
@@ -144,25 +167,30 @@ public class Auton extends LinearOpMode {
             telemetry.update();
         }
 
-        // Configure starting pose based on alliance choice
-        Pose baseStart = (startLocation == StartLocation.FAR) ? START_POSE_FAR : START_POSE_NEAR;
+        // Configure starting pose based on alliance choice and trust mode
+        Pose baseStart = (!trustPartner || startLocation == StartLocation.LEFT) ? START_POSE_LEFT : START_POSE_RIGHT;
         Pose startingPose = mirrorForAlliance(baseStart.getX(), baseStart.getY(), baseStart.getHeading());
 
         if (follower != null) {
             follower.setStartingPose(startingPose);
         }
 
-        updateCurrentPosition(startingPose.getX(), startingPose.getY(), startingPose.getHeading());
+        currentPose = startingPose;
 
         // Build PedroPathing path objects from pathStorage waypoints
         buildPedroPathsFromStorage();
 
-        // Build Murphy Task Sequence
-        Task mainTask = buildMainTask(robotContext, follower, generatedPedroPaths);
+        // Build FTCLib Command Sequence
+        Command mainCommand = buildMainCommand(robotContext, follower, generatedPedroPaths);
 
         currentState = AutonState.START_PATH;
 
         waitForStart();
+
+        // Schedule FTCLib Autonomous Command Sequence
+        if (mainCommand != null) {
+            CommandScheduler.getInstance().schedule(mainCommand);
+        }
 
         // ---------------------------------------------------------------------
         // MAIN AUTONOMOUS EXECUTION LOOP
@@ -179,27 +207,25 @@ public class Auton extends LinearOpMode {
                     if (limelightLocalizer != null && limelightLocalizer.getConfidence() > 0.0) {
                         follower.setPose(fusedPose);
                     }
-                    updateCurrentPosition(fusedPose.getX(), fusedPose.getY(), fusedPose.getHeading());
+                    currentPose = fusedPose;
                 }
             }
 
             // Save ending pose continuously for seamless TeleOp hand-off
-            savedAutonEndPose = new Pose(currentX, currentY, currentHeadingRad);
+            savedAutonEndPose = currentPose;
             savedAlliance = alliance;
 
-            // Execute Murphy Task Sequence step
-            if (mainTask != null) {
-                mainTask.step();
-            }
+            // Run FTCLib Command Scheduler
+            CommandScheduler.getInstance().run();
 
             // Execute State Machine
             runStateMachine();
 
             // Telemetry Status
             telemetry.addData("Auton State", currentState);
-            telemetry.addData("Robot Fused X", currentX);
-            telemetry.addData("Robot Fused Y", currentY);
-            telemetry.addData("Robot Heading (deg)", Math.toDegrees(currentHeadingRad));
+            telemetry.addData("Robot Fused X", currentPose.getX());
+            telemetry.addData("Robot Fused Y", currentPose.getY());
+            telemetry.addData("Robot Heading (deg)", Math.toDegrees(currentPose.getHeading()));
 
             if (limelightLocalizer != null) {
                 telemetry.addData("AprilTag Sees Target", limelightLocalizer.seesAprilTag());
@@ -227,66 +253,94 @@ public class Auton extends LinearOpMode {
     private void loadAutonPaths() {
         pathStorage.clear();
 
-        // Path for "BLUE_FAR"
-        List<Pose> blueFarWaypoints = new ArrayList<>();
-        blueFarWaypoints.add(new Pose(61, 22, 0.5 * Math.PI));
-        blueFarWaypoints.add(new Pose(36.3, 11, 0.5 * Math.PI));
-        pathStorage.put("BLUE_FAR", blueFarWaypoints);
+        // Path for "BLUE_LEFT" (Shared partner)
+        List<Pose> leftWaypoints = new ArrayList<>();
+        leftWaypoints.add(new Pose(30, 132, -0.5 * Math.PI)); // 0: shoot when sees tags
 
-        // Path for "BLUE_NEAR"
-        List<Pose> blueNearWaypoints = new ArrayList<>();
-        blueNearWaypoints.add(new Pose(24, 36, 0.5 * Math.PI));
-        blueNearWaypoints.add(new Pose(36, 48, 0.0));
-        pathStorage.put("BLUE_NEAR", blueNearWaypoints);
+        // Path for "BLUE_RIGHT" (Shared partner)
+        List<Pose> rightWaypoints = new ArrayList<>();
+        rightWaypoints.add(new Pose(56, 12, 0.5 * Math.PI)); // 0: shoot when sees tags
+        rightWaypoints.add(new Pose(8.5, 24, 1.0 * Math.PI));  // 1: intake spot
+        rightWaypoints.add(new Pose(8.5, 8.5, 1.0 * Math.PI));   // 2: intake drive
+        rightWaypoints.add(new Pose(56, 12, 0.5 * Math.PI)); // 3: shoot when sees tags
 
-        // Path for "RED_FAR"
-        List<Pose> redFarWaypoints = new ArrayList<>();
-        redFarWaypoints.add(mirrorForAlliance(61, 22, 0.5 * Math.PI));
-        redFarWaypoints.add(mirrorForAlliance(36.3, 11, 0.5 * Math.PI));
-        pathStorage.put("RED_FAR", redFarWaypoints);
+        // Path for Solo Full Auton ("LEFT_SOLO")
+        // Start left -> left shoot -> right intake spot -> intake drive -> back to left shoot
+        List<Pose> leftSoloWaypoints = new ArrayList<>();
+        leftSoloWaypoints.add(new Pose(56, 132, -0.5 * Math.PI)); // 0: left shoot point
+        leftSoloWaypoints.add(new Pose(24, 132, -0.5 * Math.PI)); // 1: avoid obstacle
+        leftSoloWaypoints.add(new Pose(8.5, 24, 1.0 * Math.PI));    // 2: right intake spot
+        leftSoloWaypoints.add(new Pose(8.5, 8.5, 1.0 * Math.PI));     // 3: intake drive
+        leftSoloWaypoints.add(new Pose(24, 132, -0.5 * Math.PI)); // 4: avoid obstacle
+        leftSoloWaypoints.add(new Pose(56, 132, -0.5 * Math.PI)); // 5: back to left shoot point
 
-        // Path for "RED_NEAR"
-        List<Pose> redNearWaypoints = new ArrayList<>();
-        redNearWaypoints.add(mirrorForAlliance(24, 36, 0.5 * Math.PI));
-        redNearWaypoints.add(mirrorForAlliance(36, 48, 0.0));
-        pathStorage.put("RED_NEAR", redNearWaypoints);
+        // Store paths in map for Blue and Red alliances
+        pathStorage.put("BLUE_LEFT", mirrorForAlliance(leftWaypoints, MyRobot.Alliance.BLUE));
+        pathStorage.put("BLUE_RIGHT", mirrorForAlliance(rightWaypoints, MyRobot.Alliance.BLUE));
+        pathStorage.put("RED_LEFT", mirrorForAlliance(leftWaypoints, MyRobot.Alliance.RED));
+        pathStorage.put("RED_RIGHT", mirrorForAlliance(rightWaypoints, MyRobot.Alliance.RED));
+
+        pathStorage.put("BLUE_LEFT_SOLO", mirrorForAlliance(leftSoloWaypoints, MyRobot.Alliance.BLUE));
+        pathStorage.put("RED_LEFT_SOLO", mirrorForAlliance(leftSoloWaypoints, MyRobot.Alliance.RED));
     }
 
     /**
-     * Helper method returning the current path key string ("BLUE_FAR", "RED_NEAR", etc.).
+     * Helper method returning the current path key string ("BLUE_LEFT", "RED_LEFT_SOLO", etc.).
      */
     public String getAlliancePathKey() {
+        if (!trustPartner) {
+            return alliance.name() + "_LEFT_SOLO";
+        }
         return alliance.name() + "_" + startLocation.name();
     }
 
     /**
-     * Updates internal position tracking variables.
-     */
-    public void updateCurrentPosition(double x, double y, double headingRad) {
-        this.currentX = x;
-        this.currentY = y;
-        this.currentHeadingRad = headingRad;
-    }
-
-    /**
-     * Placeholder method to drive the robot directly to a target coordinate vector.
+     * Drives the robot directly to a target coordinate vector.
      */
     public void driveToPose(double targetX, double targetY, double targetHeading) {
         if (follower != null) {
             Pose target = new Pose(targetX, targetY, targetHeading);
-            Path p = new Path(new BezierLine(new Pose(currentX, currentY, currentHeadingRad), target));
+            Path p = new Path(new BezierLine(currentPose, target));
             follower.followPath(p);
         }
     }
 
     /**
-     * Mirrors coordinates for RED alliance (X -> 144 - X, Heading -> PI - Heading).
+     * Mirrors coordinates for RED alliance (X -> 144 - X, Y -> 144 - Y, Heading -> PI - Heading).
      */
     public Pose mirrorForAlliance(double x, double y, double heading) {
-        if (alliance == MyRobot.Alliance.BLUE) {
+        if (alliance == MyRobot.Alliance.RED) {
             return new Pose(x, y, heading);
         } else {
-            return new Pose(144.0 - x, y, Math.PI - heading);
+            return new Pose(144.0 - x, 144.0 - y, Math.PI - heading);
+        }
+    }
+
+    public Pose mirrorForAlliance(double x, double y, double heading, MyRobot.Alliance alliance) {
+        if (alliance == MyRobot.Alliance.RED) {
+            return new Pose(x, y, heading);
+        } else {
+            return new Pose(144.0 - x, 144.0 - y, Math.PI - heading);
+        }
+    }
+
+    public Pose mirrorForAlliance(Pose p, MyRobot.Alliance alliance) {
+        if (alliance == MyRobot.Alliance.RED) {
+            return p;
+        } else {
+            return new Pose(144.0 - p.getX(), 144.0 - p.getY(), Math.PI - p.getHeading());
+        }
+    }
+
+    public List<Pose> mirrorForAlliance(List<Pose> unmirrored, MyRobot.Alliance alliance) {
+        if (alliance == MyRobot.Alliance.RED) {
+            return unmirrored;
+        } else {
+            List<Pose> mirrored = new ArrayList<>();
+            for (Pose p : unmirrored) {
+                mirrored.add(mirrorForAlliance(p, alliance));
+            }
+            return mirrored;
         }
     }
 
@@ -300,9 +354,9 @@ public class Auton extends LinearOpMode {
 
         if (waypoints == null || waypoints.isEmpty()) return;
 
-        Pose lastPose = (startLocation == StartLocation.FAR) ?
-                mirrorForAlliance(START_POSE_FAR.getX(), START_POSE_FAR.getY(), START_POSE_FAR.getHeading()) :
-                mirrorForAlliance(START_POSE_NEAR.getX(), START_POSE_NEAR.getY(), START_POSE_NEAR.getHeading());
+        Pose lastPose = (!trustPartner || startLocation == StartLocation.LEFT) ?
+                mirrorForAlliance(START_POSE_LEFT.getX(), START_POSE_LEFT.getY(), START_POSE_LEFT.getHeading()) :
+                mirrorForAlliance(START_POSE_RIGHT.getX(), START_POSE_RIGHT.getY(), START_POSE_RIGHT.getHeading());
 
         for (Pose targetPose : waypoints) {
             Path path = new Path(new BezierLine(lastPose, targetPose));
@@ -313,25 +367,48 @@ public class Auton extends LinearOpMode {
     }
 
     // =========================================================================
-    // 5. MURPHY TASK SEQUENCE BUILDER & STATE MACHINE INTEGRATION
+    // 5. FTCLIB COMMAND SEQUENCE BUILDER & STATE MACHINE INTEGRATION
     // =========================================================================
 
     @NonNull
-    private Task buildMainTask(MyRobot robotContext, Follower follower, List<Path> pedroPaths) {
-        if (pedroPaths.isEmpty()) {
-            return new WaitTask(robotContext, 0.1);
-        }
+    private Command buildMainCommand(MyRobot robotContext, Follower follower, List<Path> pedroPaths) {
+        if (pedroPaths.isEmpty()) return new WaitCommand(20000);
 
-        // Sequences: Drive Path 0 -> Wait 1 sec -> Drive Path 1 (if present)
-        if (pedroPaths.size() >= 2) {
-            return new SequentialTask(robotContext,
-                    new FollowPathTask(robotContext, follower, pedroPaths.get(0)),
-                    new WaitTask(robotContext, 1.0),
-                    new FollowPathTask(robotContext, follower, pedroPaths.get(1))
+        if (!trustPartner) {
+                return new ParallelCommandGroup(
+                        new SequentialCommandGroup(
+                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
+                                new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()),
+                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
+                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
+                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
+                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(4)),
+                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(5)),
+                                new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance())
+                        ),
+                        new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
+                );
+        } else if (startLocation == StartLocation.LEFT) {
+            // Shared Left
+            return new ParallelCommandGroup(
+                    new SequentialCommandGroup(
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance())
+                    ),
+                    new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
             );
         } else {
-            return new SequentialTask(robotContext,
-                    new FollowPathTask(robotContext, follower, pedroPaths.get(0))
+            // Shared Right
+            return new ParallelCommandGroup(
+                    new SequentialCommandGroup(
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance())
+                    ),
+                    new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
             );
         }
     }
@@ -371,28 +448,30 @@ public class Auton extends LinearOpMode {
     }
 
     // =========================================================================
-    // 6. MURPHY FOLLOW PATH TASK
+    // 6. FTCLIB FOLLOW PATH COMMAND
     // =========================================================================
-    private static class FollowPathTask extends Task {
+    private static class FollowPathCommand extends CommandBase {
         private final Follower follower;
         private final Path path;
 
-        public FollowPathTask(RobotContext robotContext, Follower follower, Path path) {
-            super(robotContext);
+        public FollowPathCommand(DriveSubsystem driveSubsystem, Follower follower, Path path) {
             this.follower = follower;
             this.path = path;
+            if (driveSubsystem != null) {
+                addRequirements(driveSubsystem);
+            }
         }
 
         @Override
-        protected void initialize(RobotContext robotContext) {
+        public void initialize() {
             if (follower != null && path != null) {
                 follower.followPath(path);
             }
         }
 
         @Override
-        protected boolean run(RobotContext robotContext) {
-            return follower != null && follower.isBusy();
+        public boolean isFinished() {
+            return follower == null || !follower.isBusy();
         }
     }
 }
