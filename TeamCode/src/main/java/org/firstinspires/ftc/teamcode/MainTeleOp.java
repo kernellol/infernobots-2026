@@ -16,12 +16,10 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.commands.IntakeCommand;
 import org.firstinspires.ftc.teamcode.commands.ShootCommand;
-import org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem;
 
 @Configurable
 @TeleOp(name="TeleopMain", group="Main")
 public class MainTeleOp extends LinearOpMode {
-    // public static IntakeSubsystem.TeamColor ALLIANCE_COLOR = IntakeSubsystem.TeamColor.RED;
     StateMachine stateMachine;
 
     public static LimelightLocalizer limelightLocalizer;
@@ -44,7 +42,7 @@ public class MainTeleOp extends LinearOpMode {
                 robotContext.intakeSubsystem
         );
 
-        // Set default command for driveSubsystem (runs whenever no other command requires driveSubsystem)
+        // Gamepad 1: Driver Controls (Field-Centric Drive)
         robotContext.driveSubsystem.setDefaultCommand(
                 new RunCommand(
                         () -> robotContext.driveSubsystem.driveFieldCentric(
@@ -56,13 +54,16 @@ public class MainTeleOp extends LinearOpMode {
                 )
         );
 
-        // Bind ShootCommand to gamepad1 right trigger
-        new Trigger(() -> gamepad1.right_trigger > 0.2)
+        // Gamepad 2: Operator Shooter Control (Right Trigger)
+        new Trigger(() -> gamepad2.right_trigger > 0.2)
                 .whileActiveContinuous(new ShootCommand(robotContext.shooterSubsystem, 2000.0, 10.0, 100));
 
-        // Bind IntakeCommand to gamepad1 left trigger
+        // Gamepad 2: Operator Intake Control (Left Trigger)
         new Trigger(() -> true)
-                .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad1.left_trigger));
+                .whileActiveContinuous(new IntakeCommand(
+                        robotContext.intakeSubsystem,
+                        () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad2.left_trigger
+                ));
 
         Pose startingPose = new Pose(0, 0, Math.PI / 2);
         robotContext.driveSubsystem.setStartingPose(startingPose);
@@ -90,11 +91,12 @@ public class MainTeleOp extends LinearOpMode {
             Pose fusedPose = (limelightLocalizer != null) ? limelightLocalizer.getFusedPose(odoPose) : odoPose;
             Pose currentPoseLL = (limelightLocalizer != null) ? limelightLocalizer.getCorrectedPoseInInches() : null;
 
+            // Gamepad 1: Pose Reset Controls
             if (gamepad1.triangle) {
                 robotContext.driveSubsystem.setPose(startingPose);
             }
 
-            // Circle button sets odometry pose to current Limelight vision pose (currentPoseLL)
+            // Gamepad 1: Set Pose to Limelight Vision Pose
             if (gamepad1.circle && currentPoseLL != null) {
                 robotContext.driveSubsystem.setPose(currentPoseLL);
             }
