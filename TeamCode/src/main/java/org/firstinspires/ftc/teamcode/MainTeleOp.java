@@ -59,11 +59,12 @@ public class MainTeleOp extends LinearOpMode {
                 .whileActiveContinuous(new ShootCommand(robotContext.shooterSubsystem, 2000.0, 10.0, 100));
 
         // Gamepad 2: Operator Intake Control (Left Trigger)
-        new Trigger(() -> true)
-                .whileActiveContinuous(new IntakeCommand(
+        robotContext.intakeSubsystem.setDefaultCommand(
+                new IntakeCommand(
                         robotContext.intakeSubsystem,
                         () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad2.left_trigger
-                ));
+                )
+        );
 
         // Gamepad 2: Operator Outtake Control (X Button - Reverse at full power)
         new Trigger(() -> gamepad2.x)

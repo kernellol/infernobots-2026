@@ -73,8 +73,15 @@ public class ShooterTuningOpMode extends LinearOpMode {
         while (opModeIsActive()) {
             CommandScheduler.getInstance().run();
 
-            new Trigger(() -> true)
-                    .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad1.left_trigger));
+            robotContext.intakeSubsystem.setDefaultCommand(
+                    new IntakeCommand(
+                            robotContext.intakeSubsystem,
+                            () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad1.left_trigger
+                    )
+            );
+
+            new Trigger(() -> gamepad1.x)
+                    .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> -1.0));
 
             // Button edge detection for speed adjustments
             boolean currentTriangle = gamepad1.triangle;
