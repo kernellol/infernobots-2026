@@ -42,12 +42,12 @@ public class MainTeleOp extends LinearOpMode {
                 robotContext.intakeSubsystem
         );
 
-        // Gamepad 1: Driver Controls (Field-Centric Drive)
+        // Gamepad 1: Driver Controls (Robot-Centric Drive)
         robotContext.driveSubsystem.setDefaultCommand(
                 new RunCommand(
-                        () -> robotContext.driveSubsystem.driveFieldCentric(
-                                Math.pow(gamepad1.left_stick_x, 3),
+                        () -> robotContext.driveSubsystem.driveRobotCentric(
                                 Math.pow(-gamepad1.left_stick_y, 3),
+                                Math.pow(-gamepad1.left_stick_x, 3),
                                 Math.pow(-gamepad1.right_stick_x, 3)
                         ),
                         robotContext.driveSubsystem
