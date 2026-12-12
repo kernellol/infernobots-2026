@@ -65,6 +65,10 @@ public class MainTeleOp extends LinearOpMode {
                         () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad2.left_trigger
                 ));
 
+        // Gamepad 2: Operator Outtake Control (X Button - Reverse at full power)
+        new Trigger(() -> gamepad2.x)
+                .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> -1.0));
+
         Pose startingPose = new Pose(0, 0, Math.PI / 2);
         robotContext.driveSubsystem.setStartingPose(startingPose);
 

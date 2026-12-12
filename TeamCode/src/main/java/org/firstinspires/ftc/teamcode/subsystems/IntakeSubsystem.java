@@ -24,12 +24,6 @@ public class IntakeSubsystem implements Subsystem {
         this.intakeMotor = hardwareMap.get(DcMotorEx.class, motorName);
         this.intakeMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         this.intakeMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-
-//        try {
-//            this.colorSensor = hardwareMap.get(NormalizedColorSensor.class, colorSensorName);
-//        } catch (Exception e) {
-//            this.colorSensor = null; // Fallback if color sensor hardware is not present/configured
-//        }
     }
 
     public IntakeSubsystem(HardwareMap hardwareMap) {
@@ -75,7 +69,6 @@ public class IntakeSubsystem implements Subsystem {
 
     /**
      * Sets the speed/power of the intake motor.
-     * If an enemy ball is detected while intaking, the power is automatically overridden to reverse.
      *
      * @param power Power level between -1.0 and 1.0.
      */
@@ -109,13 +102,7 @@ public class IntakeSubsystem implements Subsystem {
     }
 
     private void updateMotorPower() {
-        // Anti-Enemy Reversing Override: If trying to intake forward (targetPower > 0)
-        // AND an enemy ball is detected, force motor into REVERSE (-1.0) to eject the ball!
-//        if (targetPower > 0 && isEnemyBallDetected()) {
-//            intakeMotor.setPower(EJECT_POWER);
-//        } else {
-            intakeMotor.setPower(targetPower);
-        // }
+        intakeMotor.setPower(targetPower);
     }
 
     @Override

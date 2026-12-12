@@ -63,6 +63,10 @@ public class DebugMode extends LinearOpMode {
                         () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad1.left_trigger
                 ));
 
+        // Gamepad 1: Single-Gamepad Outtake Control (X Button - Reverse at full power)
+        new Trigger(() -> gamepad1.x)
+                .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> -1.0));
+
         Pose startingPose = new Pose(0, 0, Math.PI / 2);
         robotContext.driveSubsystem.setStartingPose(startingPose);
 
@@ -99,7 +103,7 @@ public class DebugMode extends LinearOpMode {
                 robotContext.driveSubsystem.setPose(currentPoseLL);
             }
 
-            telemetry.addData("=== DEBUG MODE ===", "All controls mapped to Gamepad 1");
+            telemetry.addData("=== DEBUG MODE ===", "All controls mapped to Gamepad 1 | X = Outtake (-1.0)");
             telemetry.addData("x pos (fused)", fusedPose.getX());
             telemetry.addData("y pos (fused)", fusedPose.getY());
             telemetry.addData("heading pos (fused)", fusedPose.getHeading());
