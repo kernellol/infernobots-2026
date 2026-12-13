@@ -59,7 +59,7 @@ public class Constants {
         public static Intermap distanceToTimeOfFlight = new Intermap();
 
         // Fallback values if Intermaps are unpopulated
-        public static double defaultSpeed = 2000.0; // ticks/sec
+        public static double defaultSpeed = 2200.0; // ticks/sec
         public static double defaultTimeOfFlight = 0.5; // seconds
     }
 }

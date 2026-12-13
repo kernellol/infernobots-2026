@@ -1,7 +1,5 @@
 package org.firstinspires.ftc.teamcode;
 
-import static org.firstinspires.ftc.teamcode.MyRobot.follower;
-
 import com.arcrobotics.ftclib.command.CommandScheduler;
 import com.arcrobotics.ftclib.command.RunCommand;
 import com.arcrobotics.ftclib.command.button.Trigger;
@@ -15,7 +13,6 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.commands.IntakeCommand;
-import org.firstinspires.ftc.teamcode.commands.ShootCommand;
 
 @Configurable
 @TeleOp(name="TeleopMain", group="Main")
@@ -23,7 +20,9 @@ public class MainTeleOp extends LinearOpMode {
     StateMachine stateMachine;
 
     public static LimelightLocalizer limelightLocalizer;
-    private final float manualIntakeControlFactor = 0.7f;
+
+    private boolean shooterFlywheelOn = false;
+    private boolean lastA2 = false;
 
     @Override
     public void runOpMode() {
@@ -42,32 +41,28 @@ public class MainTeleOp extends LinearOpMode {
                 robotContext.intakeSubsystem
         );
 
-        // Gamepad 1: Driver Controls (Robot-Centric Drive)
+        // Gamepad 1: Driver Controls (Field-Centric Drive)
         robotContext.driveSubsystem.setDefaultCommand(
                 new RunCommand(
-                        () -> robotContext.driveSubsystem.driveRobotCentric(
+                        () -> robotContext.driveSubsystem.driveFieldCentric(
+                                Math.pow(gamepad1.left_stick_x, 3),
                                 Math.pow(-gamepad1.left_stick_y, 3),
-                                Math.pow(-gamepad1.left_stick_x, 3),
-                                Math.pow(-gamepad1.right_stick_x, 3)
+                                0.6 * Math.pow(-gamepad1.right_stick_x, 3)
                         ),
                         robotContext.driveSubsystem
                 )
         );
 
-        // Gamepad 2: Operator Shooter Control (Right Trigger)
-        new Trigger(() -> gamepad2.right_trigger > 0.2)
-                .whileActiveContinuous(new ShootCommand(robotContext.shooterSubsystem, 2000.0, 10.0, 100));
-
-        // Gamepad 2: Operator Intake Control (Left Trigger)
+        // Gamepad 1: Driver Intake Control (Left Trigger runs intake while held; stops when released)
         robotContext.intakeSubsystem.setDefaultCommand(
                 new IntakeCommand(
                         robotContext.intakeSubsystem,
-                        () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad2.left_trigger
+                        () -> gamepad1.left_trigger
                 )
         );
 
-        // Gamepad 2: Operator Outtake Control (X Button - Reverse at full power)
-        new Trigger(() -> gamepad2.x)
+        // Gamepad 2: Operator Outtake Control (Square Button / Left Button - Reverse at full power)
+        new Trigger(() -> gamepad2.square)
                 .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> -1.0));
 
         Pose startingPose = new Pose(0, 0, Math.PI / 2);
@@ -87,6 +82,27 @@ public class MainTeleOp extends LinearOpMode {
 
         while (opModeIsActive()) {
             CommandScheduler.getInstance().run();
+
+            // Gamepad 2 Cross / A Button (Bottom Button) Edge Detection: Toggle Shooter Flywheel ON / OFF
+            boolean currentA2 = gamepad2.a;
+            if (currentA2 && !lastA2) {
+                shooterFlywheelOn = !shooterFlywheelOn;
+            }
+            lastA2 = currentA2;
+
+            // Shooter Flywheel Control
+            if (shooterFlywheelOn) {
+                robotContext.shooterSubsystem.setVelocity(2200.0);
+            } else {
+                robotContext.shooterSubsystem.stopShooter();
+            }
+
+            // Gamepad 2 Right Trigger: Transfer Motor Control (Feeds shooter while held; stops when released)
+            if (gamepad2.right_trigger > 0.2) {
+                robotContext.shooterSubsystem.setTransferPower(1.0);
+            } else {
+                robotContext.shooterSubsystem.stopTransfer();
+            }
 
             if (stateMachine != null) {
                 stateMachine.step();
@@ -118,6 +134,7 @@ public class MainTeleOp extends LinearOpMode {
                 telemetry.addData("Active Pipeline", limelightLocalizer.getCurrentPipeline());
                 telemetry.addData("Limelight Confidence", limelightLocalizer.getConfidence());
             }
+            telemetry.addData("Shooter Flywheel Toggled", shooterFlywheelOn ? "ON (4000 ticks/s)" : "OFF");
             telemetry.addData("shooter speed", robotContext.shooterSubsystem.getVelocity());
             telemetry.addData("target shooter speed", robotContext.shooterSubsystem.getTargetVelocity());
 
