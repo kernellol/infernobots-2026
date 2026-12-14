@@ -13,6 +13,7 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.commands.IntakeCommand;
+import org.firstinspires.ftc.teamcode.commands.TransferCommand;
 
 @Configurable
 @TeleOp(name="TeleopMain", group="Main")
@@ -65,6 +66,12 @@ public class MainTeleOp extends LinearOpMode {
         new Trigger(() -> gamepad2.square)
                 .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> -1.0));
 
+        new Trigger(() -> gamepad2.right_trigger > 0.2)
+                .whileActiveContinuous(new TransferCommand(robotContext.shooterSubsystem, () -> 1.0));
+
+        new Trigger(() -> gamepad2.right_bumper)
+                .whileActiveContinuous(new TransferCommand(robotContext.shooterSubsystem, () -> -1.0));
+
         Pose startingPose = new Pose(0, 0, Math.PI / 2);
         robotContext.driveSubsystem.setStartingPose(startingPose);
 
@@ -96,14 +103,7 @@ public class MainTeleOp extends LinearOpMode {
             } else {
                 robotContext.shooterSubsystem.stopShooter();
             }
-
-            // Gamepad 2 Right Trigger: Transfer Motor Control (Feeds shooter while held; stops when released)
-            if (gamepad2.right_trigger > 0.2) {
-                robotContext.shooterSubsystem.setTransferPower(1.0);
-            } else {
-                robotContext.shooterSubsystem.stopTransfer();
-            }
-
+            
             if (stateMachine != null) {
                 stateMachine.step();
             }

@@ -61,7 +61,7 @@ public class Auton extends LinearOpMode {
     private Pose currentPose = new Pose(0, 0, 0);
 
     // Default landmark poses (in field-centric inches and radians)
-    private final Pose START_POSE_LEFT = new Pose(8.5, 132, 0.5 * Math.PI);
+    private final Pose START_POSE_LEFT = new Pose(8.5, 132, 0.0);
     private final Pose START_POSE_RIGHT = new Pose(8.5, 12, 0.5 * Math.PI);
 
     // Structural Collection storing preset movement paths mapped to starting keys ("RED_LEFT", "BLUE_RIGHT", "BLUE_LEFT_SOLO", etc.)
@@ -137,10 +137,10 @@ public class Auton extends LinearOpMode {
                 startLocation = StartLocation.RIGHT;
             }
 
-            // Gamepad2 A / B toggles partner trust (A = Trust / Shared, B = No Trust / Solo)
-            if (gamepad2.a) {
+            // Gamepad2 tri / circ toggles partner trust (tri = Trust / Shared, circ = No Trust / Solo)
+            if (gamepad2.triangle) {
                 trustPartner = true;
-            } else if (gamepad2.b) {
+            } else if (gamepad2.circle) {
                 trustPartner = false;
             }
 
@@ -149,7 +149,7 @@ public class Auton extends LinearOpMode {
             telemetry.addLine("=== BIOBUZZ AUTONOMOUS FRAMEWORK ===");
             telemetry.addData("Selected Alliance", alliance.name());
             telemetry.addData("Selected Start Location", startLocation.name());
-            telemetry.addData("Trust Alliance Partner (A/B)", trustPartner ? "YES (Shared)" : "NO (Solo Full Auton)");
+            telemetry.addData("Trust Alliance Partner (tri/circ)", trustPartner ? "YES (Shared)" : "NO (Solo Full Auton)");
             telemetry.addData("Active Path Key", getAlliancePathKey());
 
             if (limelightLocalizer != null) {
@@ -255,7 +255,7 @@ public class Auton extends LinearOpMode {
 
         // Path for "BLUE_LEFT" (Shared partner)
         List<Pose> leftWaypoints = new ArrayList<>();
-        leftWaypoints.add(new Pose(30, 132, -0.5 * Math.PI)); // 0: shoot when sees tags
+        leftWaypoints.add(new Pose(7.5, 96, 0)); // 0: do nothing
 
         // Path for "BLUE_RIGHT" (Shared partner)
         List<Pose> rightWaypoints = new ArrayList<>();
@@ -312,7 +312,7 @@ public class Auton extends LinearOpMode {
         if (alliance == MyRobot.Alliance.RED) {
             return new Pose(x, y, heading);
         } else {
-            return new Pose(144.0 - x, 144.0 - y, Math.PI - heading);
+            return new Pose(x, 144.0 - y, Math.PI - heading);
         }
     }
 
@@ -392,8 +392,8 @@ public class Auton extends LinearOpMode {
             // Shared Left
             return new ParallelCommandGroup(
                     new SequentialCommandGroup(
-                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance())
+                            new WaitCommand(20000),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0))
                     ),
                     new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
             );
