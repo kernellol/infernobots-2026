@@ -5,6 +5,7 @@ import androidx.annotation.NonNull;
 import com.arcrobotics.ftclib.command.Command;
 import com.arcrobotics.ftclib.command.CommandBase;
 import com.arcrobotics.ftclib.command.CommandScheduler;
+import com.arcrobotics.ftclib.command.InstantCommand;
 import com.arcrobotics.ftclib.command.ParallelCommandGroup;
 import com.arcrobotics.ftclib.command.SequentialCommandGroup;
 import com.arcrobotics.ftclib.command.WaitCommand;
@@ -12,6 +13,7 @@ import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.geometry.BezierLine;
 import com.pedropathing.geometry.Pose;
+import com.pedropathing.math.MathFunctions;
 import com.pedropathing.paths.Path;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
@@ -31,7 +33,7 @@ import java.util.Map;
  * 
  * Features:
  * 1. Pose Tracking: Track current estimated robot position directly via Pose object.
- * 2. Path Storage: HashMap storing preset waypoints mapped to alliance start positions ("RED_LEFT", "BLUE_RIGHT", "BLUE_LEFT_SOLO", etc.).
+ * 2. Path Storage: HashMap storing preset waypoints mapped to alliance start positions ("RED_LEFT", "BLUE_RIGHT", "BLUE_SOLO", etc.).
  * 3. Trust Partner Toggle: Configures shared partner pathing vs solo full autonomous pathing.
  * 4. Command Scheduler Integration: Uses FTCLib Commands and CommandGroups for autonomous execution.
  * 5. Limelight Vision & Fused Pose Integration: Blends Limelight vision and PedroPathing odometry based on confidence weighting.
@@ -56,6 +58,12 @@ public class Auton extends LinearOpMode {
     // by itself, so without this limit auton stays at the first shooting spot forever.
     public static long shootTimeoutMs = 4000;
 
+    // Intake power while driving / shooting, and while picking up balls in the garden
+    public static double intakeIdlePower = 0.3;
+    public static double intakePickupPower = 1.0;
+    public static long pickupPauseMs = 500; // wait at the garden wall so the last ball gets in
+    private double intakePower = intakeIdlePower;
+
     // Static pose storage for hand-off to TeleOp
     public static Pose savedAutonEndPose = new Pose(0, 0, 0);
     public static MyRobot.Alliance savedAlliance = MyRobot.Alliance.BLUE;
@@ -70,9 +78,9 @@ public class Auton extends LinearOpMode {
 
     // Default landmark poses (in field-centric inches and radians)
     private final Pose START_POSE_LEFT = new Pose(8.5, 132, 0.0);
-    private final Pose START_POSE_RIGHT = new Pose(8.5, 12, 0.5 * Math.PI);
+    private final Pose START_POSE_RIGHT = new Pose(8.5, 12, 0.0); // front points straight out from the wall
 
-    // Structural Collection storing preset movement paths mapped to starting keys ("RED_LEFT", "BLUE_RIGHT", "BLUE_LEFT_SOLO", etc.)
+    // Structural Collection storing preset movement paths mapped to starting keys ("RED_LEFT", "BLUE_RIGHT", "BLUE_SOLO", etc.)
     private final Map<String, List<Pose>> pathStorage = new HashMap<>();
     private final List<Path> generatedPedroPaths = new ArrayList<>();
 
@@ -108,6 +116,7 @@ public class Auton extends LinearOpMode {
 
         follower = MyRobot.follower;
         nextWaypoint = null;
+        intakePower = intakeIdlePower;
 
         // Register Subsystems with FTCLib CommandScheduler
         CommandScheduler.getInstance().reset();
@@ -184,7 +193,7 @@ public class Auton extends LinearOpMode {
         }
 
         // Configure starting pose based on alliance choice and trust mode
-        Pose baseStart = (!trustPartner || startLocation == StartLocation.LEFT) ? START_POSE_LEFT : START_POSE_RIGHT;
+        Pose baseStart = startsLeft() ? START_POSE_LEFT : START_POSE_RIGHT;
         Pose startingPose = mirrorForAlliance(baseStart.getX(), baseStart.getY(), baseStart.getHeading());
 
         if (follower != null) {
@@ -272,20 +281,22 @@ public class Auton extends LinearOpMode {
 
         // Path for "BLUE_RIGHT" (Shared partner)
         List<Pose> rightWaypoints = new ArrayList<>();
-        rightWaypoints.add(new Pose(56, 12, 0.5 * Math.PI)); // 0: shoot when sees tags
-        rightWaypoints.add(new Pose(8.5, 24, 1.0 * Math.PI));  // 1: intake spot
-        rightWaypoints.add(new Pose(8.5, 8.5, 1.0 * Math.PI));   // 2: intake drive
-        rightWaypoints.add(new Pose(56, 12, 0.5 * Math.PI)); // 3: shoot when sees tags
+        rightWaypoints.add(new Pose(47.27, 12, 0.5 * Math.PI)); // 0: straight out, turn 90 left, lined up with hive (x = 47.27)
+        rightWaypoints.add(new Pose(14, 32, 1.5 * Math.PI));  // 1: line up with garden, intake (front) facing it
+        rightWaypoints.add(new Pose(10, 9.5, 1.5 * Math.PI)); // 2: drive forward into the balls
+        rightWaypoints.add(new Pose(47.27, 14, 0.5 * Math.PI)); // 3: shoot when sees tags
 
-        // Path for Solo Full Auton ("LEFT_SOLO")
-        // Start left -> left shoot -> right intake spot -> intake drive -> back to left shoot
-        List<Pose> leftSoloWaypoints = new ArrayList<>();
-        leftSoloWaypoints.add(new Pose(56, 132, -0.5 * Math.PI)); // 0: left shoot point
-        leftSoloWaypoints.add(new Pose(24, 132, -0.5 * Math.PI)); // 1: avoid obstacle
-        leftSoloWaypoints.add(new Pose(8.5, 24, 1.0 * Math.PI));    // 2: right intake spot
-        leftSoloWaypoints.add(new Pose(8.5, 8.5, 1.0 * Math.PI));     // 3: intake drive
-        leftSoloWaypoints.add(new Pose(24, 132, -0.5 * Math.PI)); // 4: avoid obstacle
-        leftSoloWaypoints.add(new Pose(56, 132, -0.5 * Math.PI)); // 5: back to left shoot point
+        // Path for Solo Full Auton. Starts at the RIGHT end of the wall.
+        // Shoot -> garden -> around the hive -> shoot from the other side -> park.
+        // A hive tip raises the opposite cell, so the second shot is from the opposite side.
+        List<Pose> soloWaypoints = new ArrayList<>();
+        soloWaypoints.add(new Pose(47.27, 12, 0.5 * Math.PI));  // 0: first shooting spot
+        soloWaypoints.add(new Pose(14, 32, 1.5 * Math.PI));     // 1: line up with garden, intake (front) facing it
+        soloWaypoints.add(new Pose(10, 9.5, 1.5 * Math.PI));    // 2: drive forward into the balls
+        soloWaypoints.add(new Pose(28, 36, 1.5 * Math.PI));     // 3: back out, clear of the wall flower
+        soloWaypoints.add(new Pose(28, 116, 1.5 * Math.PI));    // 4: drive past the hive
+        soloWaypoints.add(new Pose(47.27, 127, 1.5 * Math.PI)); // 5: second shooting spot (flower behind it at y 138)
+        soloWaypoints.add(new Pose(14, 108, 1.5 * Math.PI));    // 6: park, partly in the loading zone
 
         // Store paths in map for Blue and Red alliances
         pathStorage.put("BLUE_LEFT", mirrorForAlliance(leftWaypoints, MyRobot.Alliance.BLUE));
@@ -293,16 +304,23 @@ public class Auton extends LinearOpMode {
         pathStorage.put("RED_LEFT", mirrorForAlliance(leftWaypoints, MyRobot.Alliance.RED));
         pathStorage.put("RED_RIGHT", mirrorForAlliance(rightWaypoints, MyRobot.Alliance.RED));
 
-        pathStorage.put("BLUE_LEFT_SOLO", mirrorForAlliance(leftSoloWaypoints, MyRobot.Alliance.BLUE));
-        pathStorage.put("RED_LEFT_SOLO", mirrorForAlliance(leftSoloWaypoints, MyRobot.Alliance.RED));
+        pathStorage.put("BLUE_SOLO", mirrorForAlliance(soloWaypoints, MyRobot.Alliance.BLUE));
+        pathStorage.put("RED_SOLO", mirrorForAlliance(soloWaypoints, MyRobot.Alliance.RED));
     }
 
     /**
-     * Helper method returning the current path key string ("BLUE_LEFT", "RED_LEFT_SOLO", etc.).
+     * Only the shared LEFT route starts at the left end of the wall. RIGHT and Solo start at the right end.
+     */
+    private boolean startsLeft() {
+        return trustPartner && startLocation == StartLocation.LEFT;
+    }
+
+    /**
+     * Helper method returning the current path key string ("BLUE_LEFT", "RED_SOLO", etc.).
      */
     public String getAlliancePathKey() {
         if (!trustPartner) {
-            return alliance.name() + "_LEFT_SOLO";
+            return alliance.name() + "_SOLO";
         }
         return alliance.name() + "_" + startLocation.name();
     }
@@ -369,13 +387,17 @@ public class Auton extends LinearOpMode {
 
         if (waypoints == null || waypoints.isEmpty()) return;
 
-        Pose lastPose = (!trustPartner || startLocation == StartLocation.LEFT) ?
+        Pose lastPose = startsLeft() ?
                 mirrorForAlliance(START_POSE_LEFT.getX(), START_POSE_LEFT.getY(), START_POSE_LEFT.getHeading()) :
                 mirrorForAlliance(START_POSE_RIGHT.getX(), START_POSE_RIGHT.getY(), START_POSE_RIGHT.getHeading());
 
         for (Pose targetPose : waypoints) {
             Path path = new Path(new BezierLine(lastPose, targetPose));
-            path.setLinearHeadingInterpolation(lastPose.getHeading(), targetPose.getHeading());
+            // Drive straight first, then turn between 40% and 85% of the way, so the corners clear the walls.
+            final double startHeading = lastPose.getHeading();
+            final double turn = targetPose.getHeading() - startHeading;
+            path.setHeadingInterpolation(point -> MathFunctions.normalizeAngle(
+                    startHeading + turn * Math.max(0.0, Math.min(1.0, (point.tValue - 0.4) / 0.45))));
             generatedPedroPaths.add(path);
             lastPose = targetPose;
         }
@@ -395,13 +417,17 @@ public class Auton extends LinearOpMode {
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
                             new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
+                            new InstantCommand(() -> intakePower = intakePickupPower),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
+                            new WaitCommand(pickupPauseMs),
+                            new InstantCommand(() -> intakePower = intakeIdlePower),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(4)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(5)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs)
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(6))
                     ),
-                    new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
+                    new IntakeCommand(robotContext.intakeSubsystem, () -> intakePower)
             );
         } else if (startLocation == StartLocation.LEFT) {
             // Shared Left
@@ -409,7 +435,7 @@ public class Auton extends LinearOpMode {
                     new SequentialCommandGroup(
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0))
                     ),
-                    new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
+                    new IntakeCommand(robotContext.intakeSubsystem, () -> intakePower)
             );
         } else {
             // Shared Right
@@ -418,11 +444,14 @@ public class Auton extends LinearOpMode {
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
                             new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
+                            new InstantCommand(() -> intakePower = intakePickupPower),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
+                            new WaitCommand(pickupPauseMs),
+                            new InstantCommand(() -> intakePower = intakeIdlePower),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
                             new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs)
                     ),
-                    new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
+                    new IntakeCommand(robotContext.intakeSubsystem, () -> intakePower)
             );
         }
     }

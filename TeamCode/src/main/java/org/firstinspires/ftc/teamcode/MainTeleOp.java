@@ -99,7 +99,7 @@ public class MainTeleOp extends LinearOpMode {
 
             // Shooter Flywheel Control
             if (shooterFlywheelOn) {
-                robotContext.shooterSubsystem.setVelocity(2200.0);
+                robotContext.shooterSubsystem.setVelocity(2000.0);
             } else {
                 robotContext.shooterSubsystem.stopShooter();
             }
