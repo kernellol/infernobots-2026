@@ -35,6 +35,7 @@ import java.util.Map;
  * 3. Trust Partner Toggle: Configures shared partner pathing vs solo full autonomous pathing.
  * 4. Command Scheduler Integration: Uses FTCLib Commands and CommandGroups for autonomous execution.
  * 5. Limelight Vision & Fused Pose Integration: Blends Limelight vision and PedroPathing odometry based on confidence weighting.
+ * 6. Next Waypoint Telemetry: Real-time telemetry tracking of the next active target waypoint.
  */
 @Configurable
 @Autonomous(name = "Biobuzz Main Auton", group = "Main")
@@ -54,6 +55,9 @@ public class Auton extends LinearOpMode {
     // Static pose storage for hand-off to TeleOp
     public static Pose savedAutonEndPose = new Pose(0, 0, 0);
     public static MyRobot.Alliance savedAlliance = MyRobot.Alliance.BLUE;
+
+    // Track active next waypoint for live telemetry
+    public static Pose nextWaypoint = null;
 
     // =========================================================================
     // 2. POSITION & PATH STORAGE PLACEHOLDERS
@@ -99,6 +103,7 @@ public class Auton extends LinearOpMode {
         robotContext.setAlliance(alliance);
 
         follower = MyRobot.follower;
+        nextWaypoint = null;
 
         // Register Subsystems with FTCLib CommandScheduler
         CommandScheduler.getInstance().reset();
@@ -152,6 +157,13 @@ public class Auton extends LinearOpMode {
             telemetry.addData("Trust Alliance Partner (tri/circ)", trustPartner ? "YES (Shared)" : "NO (Solo Full Auton)");
             telemetry.addData("Active Path Key", getAlliancePathKey());
 
+            List<Pose> activeWaypoints = pathStorage.get(getAlliancePathKey());
+            if (activeWaypoints != null && !activeWaypoints.isEmpty()) {
+                Pose firstWp = activeWaypoints.get(0);
+                telemetry.addData("Next Waypoint (Init)", "X: %.1f, Y: %.1f, H: %.1f deg",
+                        firstWp.getX(), firstWp.getY(), Math.toDegrees(firstWp.getHeading()));
+            }
+
             if (limelightLocalizer != null) {
                 Pose llPose = limelightLocalizer.getCorrectedPoseInInches();
                 if (llPose != null) {
@@ -198,17 +210,7 @@ public class Auton extends LinearOpMode {
         while (opModeIsActive() && !isStopRequested()) {
             if (follower != null) {
                 follower.update();
-                Pose odoPose = follower.getPose();
-
-                // Compute fused pose combining odometry and Limelight confidence weighting
-                Pose fusedPose = (limelightLocalizer != null) ? limelightLocalizer.getFusedPose(odoPose) : odoPose;
-
-                if (fusedPose != null) {
-                    if (limelightLocalizer != null && limelightLocalizer.getConfidence() > 0.0) {
-                        follower.setPose(fusedPose);
-                    }
-                    currentPose = fusedPose;
-                }
+                currentPose = follower.getPose();
             }
 
             // Save ending pose continuously for seamless TeleOp hand-off
@@ -226,6 +228,13 @@ public class Auton extends LinearOpMode {
             telemetry.addData("Robot Fused X", currentPose.getX());
             telemetry.addData("Robot Fused Y", currentPose.getY());
             telemetry.addData("Robot Heading (deg)", Math.toDegrees(currentPose.getHeading()));
+
+            if (nextWaypoint != null) {
+                telemetry.addData("Next Waypoint", "X: %.1f, Y: %.1f, H: %.1f deg",
+                        nextWaypoint.getX(), nextWaypoint.getY(), Math.toDegrees(nextWaypoint.getHeading()));
+            } else {
+                telemetry.addData("Next Waypoint", "None / Finished");
+            }
 
             if (limelightLocalizer != null) {
                 telemetry.addData("AprilTag Sees Target", limelightLocalizer.seesAprilTag());
@@ -255,7 +264,7 @@ public class Auton extends LinearOpMode {
 
         // Path for "BLUE_LEFT" (Shared partner)
         List<Pose> leftWaypoints = new ArrayList<>();
-        leftWaypoints.add(new Pose(7.5, 96, 0)); // 0: do nothing
+        leftWaypoints.add(new Pose(9.5, 96, 0)); // 0: do nothing
 
         // Path for "BLUE_RIGHT" (Shared partner)
         List<Pose> rightWaypoints = new ArrayList<>();
@@ -306,13 +315,13 @@ public class Auton extends LinearOpMode {
     }
 
     /**
-     * Mirrors coordinates for RED alliance (X -> 144 - X, Y -> 144 - Y, Heading -> PI - Heading).
+     * Mirrors coordinates for RED alliance (X -> 144 - X, Y -> Y, Heading -> PI - Heading).
      */
     public Pose mirrorForAlliance(double x, double y, double heading) {
         if (alliance == MyRobot.Alliance.RED) {
             return new Pose(x, y, heading);
         } else {
-            return new Pose(x, 144.0 - y, Math.PI - heading);
+            return new Pose(144 - x, y, Math.PI - heading);
         }
     }
 
@@ -320,7 +329,7 @@ public class Auton extends LinearOpMode {
         if (alliance == MyRobot.Alliance.RED) {
             return new Pose(x, y, heading);
         } else {
-            return new Pose(144.0 - x, 144.0 - y, Math.PI - heading);
+            return new Pose(144.0 - x, y, Math.PI - heading);
         }
     }
 
@@ -328,7 +337,7 @@ public class Auton extends LinearOpMode {
         if (alliance == MyRobot.Alliance.RED) {
             return p;
         } else {
-            return new Pose(144.0 - p.getX(), 144.0 - p.getY(), Math.PI - p.getHeading());
+            return new Pose(144.0 - p.getX(), p.getY(), Math.PI - p.getHeading());
         }
     }
 
@@ -375,24 +384,23 @@ public class Auton extends LinearOpMode {
         if (pedroPaths.isEmpty()) return new WaitCommand(20000);
 
         if (!trustPartner) {
-                return new ParallelCommandGroup(
-                        new SequentialCommandGroup(
-                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
-                                new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()),
-                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
-                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
-                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
-                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(4)),
-                                new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(5)),
-                                new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance())
-                        ),
-                        new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
-                );
+            return new ParallelCommandGroup(
+                    new SequentialCommandGroup(
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(4)),
+                            new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(5)),
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance())
+                    ),
+                    new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
+            );
         } else if (startLocation == StartLocation.LEFT) {
             // Shared Left
             return new ParallelCommandGroup(
                     new SequentialCommandGroup(
-                            new WaitCommand(20000),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0))
                     ),
                     new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
@@ -465,6 +473,7 @@ public class Auton extends LinearOpMode {
         @Override
         public void initialize() {
             if (follower != null && path != null) {
+                nextWaypoint = path.getLastControlPoint();
                 follower.followPath(path);
             }
         }
