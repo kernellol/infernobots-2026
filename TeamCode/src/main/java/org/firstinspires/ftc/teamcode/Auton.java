@@ -52,6 +52,10 @@ public class Auton extends LinearOpMode {
     public static StartLocation startLocation = StartLocation.LEFT;
     public static boolean trustPartner = true; // Toggle: true = shared auton, false = solo full auton
 
+    // How long each shooting step lasts before driving on. ShootIfSeesTagCommand never finishes
+    // by itself, so without this limit auton stays at the first shooting spot forever.
+    public static long shootTimeoutMs = 4000;
+
     // Static pose storage for hand-off to TeleOp
     public static Pose savedAutonEndPose = new Pose(0, 0, 0);
     public static MyRobot.Alliance savedAlliance = MyRobot.Alliance.BLUE;
@@ -208,17 +212,17 @@ public class Auton extends LinearOpMode {
         // MAIN AUTONOMOUS EXECUTION LOOP
         // ---------------------------------------------------------------------
         while (opModeIsActive() && !isStopRequested()) {
+            // Run FTCLib Command Scheduler. This also calls follower.update() once per loop,
+            // through DriveSubsystem.periodic(), so don't call it again here.
+            CommandScheduler.getInstance().run();
+
             if (follower != null) {
-                follower.update();
                 currentPose = follower.getPose();
             }
 
             // Save ending pose continuously for seamless TeleOp hand-off
             savedAutonEndPose = currentPose;
             savedAlliance = alliance;
-
-            // Run FTCLib Command Scheduler
-            CommandScheduler.getInstance().run();
 
             // Execute State Machine
             runStateMachine();
@@ -315,13 +319,15 @@ public class Auton extends LinearOpMode {
     }
 
     /**
-     * Mirrors coordinates for RED alliance (X -> 144 - X, Y -> Y, Heading -> PI - Heading).
+     * Poses are written for RED. For BLUE, rotates them 180 degrees around the field center
+     * (X -> 144 - X, Y -> 144 - Y, Heading -> Heading + PI). The Biobuzz field is rotated, not
+     * flipped: the red and blue gardens are in opposite corners.
      */
     public Pose mirrorForAlliance(double x, double y, double heading) {
         if (alliance == MyRobot.Alliance.RED) {
             return new Pose(x, y, heading);
         } else {
-            return new Pose(144 - x, y, Math.PI - heading);
+            return new Pose(144.0 - x, 144.0 - y, heading + Math.PI);
         }
     }
 
@@ -329,7 +335,7 @@ public class Auton extends LinearOpMode {
         if (alliance == MyRobot.Alliance.RED) {
             return new Pose(x, y, heading);
         } else {
-            return new Pose(144.0 - x, y, Math.PI - heading);
+            return new Pose(144.0 - x, 144.0 - y, heading + Math.PI);
         }
     }
 
@@ -337,7 +343,7 @@ public class Auton extends LinearOpMode {
         if (alliance == MyRobot.Alliance.RED) {
             return p;
         } else {
-            return new Pose(144.0 - p.getX(), p.getY(), Math.PI - p.getHeading());
+            return new Pose(144.0 - p.getX(), 144.0 - p.getY(), p.getHeading() + Math.PI);
         }
     }
 
@@ -387,13 +393,13 @@ public class Auton extends LinearOpMode {
             return new ParallelCommandGroup(
                     new SequentialCommandGroup(
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()),
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(4)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(5)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance())
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs)
                     ),
                     new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
             );
@@ -410,11 +416,11 @@ public class Auton extends LinearOpMode {
             return new ParallelCommandGroup(
                     new SequentialCommandGroup(
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()),
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance())
+                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs)
                     ),
                     new IntakeCommand(robotContext.intakeSubsystem, () -> 0.3)
             );
