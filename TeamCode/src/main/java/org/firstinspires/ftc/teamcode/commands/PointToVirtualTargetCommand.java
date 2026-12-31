@@ -50,18 +50,6 @@ public class PointToVirtualTargetCommand extends CommandBase {
 
     public PointToVirtualTargetCommand(
             DriveSubsystem driveSubsystem,
-            Supplier<Pose> robotPoseSupplier,
-            Supplier<Pose> robotVelocitySupplier,
-            Supplier<Pose> targetPoseSupplier,
-            DoubleSupplier driverXSupplier,
-            DoubleSupplier driverYSupplier,
-            MyRobot.Alliance alliance
-    ) {
-        this(driveSubsystem, robotPoseSupplier, robotVelocitySupplier, targetPoseSupplier, driverXSupplier, driverYSupplier, null, alliance);
-    }
-
-    public PointToVirtualTargetCommand(
-            DriveSubsystem driveSubsystem,
             Telemetry telemetry,
             DoubleSupplier driverXSupplier,
             DoubleSupplier driverYSupplier,
@@ -85,7 +73,16 @@ public class PointToVirtualTargetCommand extends CommandBase {
             DoubleSupplier driverYSupplier,
             MyRobot.Alliance alliance
     ) {
-        this(driveSubsystem, null, driverXSupplier, driverYSupplier, alliance);
+        this(
+                driveSubsystem,
+                driveSubsystem::getPose,
+                () -> new Pose(0, 0, 0),
+                () -> Constants.Target.getTargetForPose(driveSubsystem.getPose(), alliance),
+                driverXSupplier,
+                driverYSupplier,
+                null,
+                alliance
+        );
     }
 
     public void setKP(double kP) {

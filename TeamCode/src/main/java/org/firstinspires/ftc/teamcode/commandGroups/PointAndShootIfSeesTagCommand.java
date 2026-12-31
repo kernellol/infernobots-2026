@@ -14,7 +14,7 @@ import java.util.function.DoubleSupplier;
 
 /**
  * PointAndShootIfSeesTagCommand:
- * Rotates the drivebase chassis to face the active Hive target while concurrently
+ * Rotates the drivebase chassis using Limelight tag offset angle while concurrently
  * checking if Limelight sees an AprilTag and executing stationary distance-based shooting.
  */
 public class PointAndShootIfSeesTagCommand extends ParallelCommandGroup {
@@ -31,6 +31,7 @@ public class PointAndShootIfSeesTagCommand extends ParallelCommandGroup {
         addCommands(
                 new PointToTargetCommand(
                         driveSubsystem,
+                        limelightLocalizer,
                         telemetry,
                         driverXSupplier,
                         driverYSupplier,

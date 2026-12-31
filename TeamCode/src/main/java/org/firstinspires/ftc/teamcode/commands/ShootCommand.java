@@ -10,8 +10,7 @@ import java.util.function.DoubleSupplier;
 
 /**
  * Basic ShootCommand that spins up the shooter motor to a target velocity.
- * When the shooter motor reaches the target speed (within a specified tolerance)
- * AND toShootSupplier is true, it turns on the transfer motor.
+ * When the shooter motor reaches target speed AND toShootSupplier is true, it turns on the transfer motor.
  * Switches Limelight to pipeline 1 when shooting, and back to 0 when finished.
  */
 public class ShootCommand extends CommandBase {
@@ -22,9 +21,6 @@ public class ShootCommand extends CommandBase {
     private final BooleanSupplier toShootSupplier;
     private final double speedTolerance;
 
-    /**
-     * Full constructor including LimelightLocalizer and toShootSupplier condition.
-     */
     public ShootCommand(
             ShooterSubsystem shooterSubsystem,
             LimelightLocalizer limelightLocalizer,
@@ -44,16 +40,6 @@ public class ShootCommand extends CommandBase {
 
     public ShootCommand(
             ShooterSubsystem shooterSubsystem,
-            DoubleSupplier targetSpeedSupplier,
-            DoubleSupplier transferPowerSupplier,
-            BooleanSupplier toShootSupplier,
-            double speedTolerance
-    ) {
-        this(shooterSubsystem, null, targetSpeedSupplier, transferPowerSupplier, toShootSupplier, speedTolerance);
-    }
-
-    public ShootCommand(
-            ShooterSubsystem shooterSubsystem,
             LimelightLocalizer limelightLocalizer,
             DoubleSupplier targetSpeedSupplier,
             DoubleSupplier transferPowerSupplier,
@@ -64,43 +50,18 @@ public class ShootCommand extends CommandBase {
 
     public ShootCommand(
             ShooterSubsystem shooterSubsystem,
-            DoubleSupplier targetSpeedSupplier,
-            DoubleSupplier transferPowerSupplier,
-            double speedTolerance
-    ) {
-        this(shooterSubsystem, null, targetSpeedSupplier, transferPowerSupplier, () -> true, speedTolerance);
-    }
-
-    public ShootCommand(
-            ShooterSubsystem shooterSubsystem,
-            DoubleSupplier targetSpeedSupplier,
-            DoubleSupplier transferPowerSupplier
-    ) {
-        this(shooterSubsystem, targetSpeedSupplier, transferPowerSupplier, 50.0);
-    }
-
-    public ShootCommand(
-            ShooterSubsystem shooterSubsystem,
             double targetSpeed,
             double transferPower,
             double speedTolerance
     ) {
-        this(shooterSubsystem, () -> targetSpeed, () -> transferPower, speedTolerance);
-    }
-
-    public ShootCommand(
-            ShooterSubsystem shooterSubsystem,
-            double targetSpeed,
-            double transferPower
-    ) {
-        this(shooterSubsystem, () -> targetSpeed, () -> transferPower, 50.0);
+        this(shooterSubsystem, null, () -> targetSpeed, () -> transferPower, () -> true, speedTolerance);
     }
 
     public ShootCommand(
             ShooterSubsystem shooterSubsystem,
             double targetSpeed
     ) {
-        this(shooterSubsystem, targetSpeed, 1.0);
+        this(shooterSubsystem, targetSpeed, 1.0, 50.0);
     }
 
     @Override

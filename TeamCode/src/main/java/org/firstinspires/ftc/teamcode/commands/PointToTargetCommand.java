@@ -5,18 +5,22 @@ import com.pedropathing.geometry.Pose;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.Constants;
+import org.firstinspires.ftc.teamcode.LimelightLocalizer;
 import org.firstinspires.ftc.teamcode.MyRobot;
 import org.firstinspires.ftc.teamcode.subsystems.DriveSubsystem;
-import org.firstinspires.ftc.teamcode.targetingUtils.NewtonRaphsonShooterSolver;
-import org.firstinspires.ftc.teamcode.targetingUtils.ShootingTargetInfo;
 
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 
+/**
+ * PointToTargetCommand:
+ * Rotates the drivebase chassis to align directly with the target using Limelight AprilTag horizontal angle (tx).
+ * No Newton-Raphson solver used. Falls back to field pose calculation if AprilTag is not currently detected.
+ */
 public class PointToTargetCommand extends CommandBase {
     private final DriveSubsystem driveSubsystem;
+    private final LimelightLocalizer limelightLocalizer;
     private final Supplier<Pose> robotPoseSupplier;
-    private final Supplier<Pose> robotVelocitySupplier;
     private final Supplier<Pose> targetPoseSupplier;
     private final DoubleSupplier driverXSupplier;
     private final DoubleSupplier driverYSupplier;
@@ -24,12 +28,11 @@ public class PointToTargetCommand extends CommandBase {
     private final MyRobot.Alliance alliance;
 
     private double kP = 1.5; // Proportional gain for heading control
-    private ShootingTargetInfo lastTargetInfo;
 
     public PointToTargetCommand(
             DriveSubsystem driveSubsystem,
+            LimelightLocalizer limelightLocalizer,
             Supplier<Pose> robotPoseSupplier,
-            Supplier<Pose> robotVelocitySupplier,
             Supplier<Pose> targetPoseSupplier,
             DoubleSupplier driverXSupplier,
             DoubleSupplier driverYSupplier,
@@ -37,8 +40,8 @@ public class PointToTargetCommand extends CommandBase {
             MyRobot.Alliance alliance
     ) {
         this.driveSubsystem = driveSubsystem;
+        this.limelightLocalizer = limelightLocalizer;
         this.robotPoseSupplier = robotPoseSupplier;
-        this.robotVelocitySupplier = robotVelocitySupplier;
         this.targetPoseSupplier = targetPoseSupplier;
         this.driverXSupplier = driverXSupplier;
         this.driverYSupplier = driverYSupplier;
@@ -50,18 +53,7 @@ public class PointToTargetCommand extends CommandBase {
 
     public PointToTargetCommand(
             DriveSubsystem driveSubsystem,
-            Supplier<Pose> robotPoseSupplier,
-            Supplier<Pose> robotVelocitySupplier,
-            Supplier<Pose> targetPoseSupplier,
-            DoubleSupplier driverXSupplier,
-            DoubleSupplier driverYSupplier,
-            MyRobot.Alliance alliance
-    ) {
-        this(driveSubsystem, robotPoseSupplier, robotVelocitySupplier, targetPoseSupplier, driverXSupplier, driverYSupplier, null, alliance);
-    }
-
-    public PointToTargetCommand(
-            DriveSubsystem driveSubsystem,
+            LimelightLocalizer limelightLocalizer,
             Telemetry telemetry,
             DoubleSupplier driverXSupplier,
             DoubleSupplier driverYSupplier,
@@ -69,9 +61,9 @@ public class PointToTargetCommand extends CommandBase {
     ) {
         this(
                 driveSubsystem,
-                driveSubsystem::getPose,
-                () -> new Pose(0, 0, 0),
-                () -> Constants.Target.getTargetForPose(driveSubsystem.getPose(), alliance),
+                limelightLocalizer,
+                driveSubsystem != null ? driveSubsystem::getPose : null,
+                driveSubsystem != null ? () -> Constants.Target.getTargetForPose(driveSubsystem.getPose(), alliance) : null,
                 driverXSupplier,
                 driverYSupplier,
                 telemetry,
@@ -85,7 +77,7 @@ public class PointToTargetCommand extends CommandBase {
             DoubleSupplier driverYSupplier,
             MyRobot.Alliance alliance
     ) {
-        this(driveSubsystem, null, driverXSupplier, driverYSupplier, alliance);
+        this(driveSubsystem, null, null, driverXSupplier, driverYSupplier, alliance);
     }
 
     public void setKP(double kP) {
@@ -94,42 +86,41 @@ public class PointToTargetCommand extends CommandBase {
 
     @Override
     public void execute() {
-        Pose robotPose = robotPoseSupplier.get();
-        Pose robotVelocity = robotVelocitySupplier.get();
-        Pose targetPose = targetPoseSupplier.get();
+        double omega = 0.0;
+        double headingError = 0.0;
+        boolean tagTargeted = false;
 
-        if (robotPose == null) robotPose = new Pose(0, 0, 0);
-        if (robotVelocity == null) robotVelocity = new Pose(0, 0, 0);
-        if (targetPose == null) targetPose = Constants.Target.getTargetForPose(robotPose, alliance);
+        // Use Limelight tx horizontal angle error directly if AprilTag is detected
+        if (limelightLocalizer != null && limelightLocalizer.seesAprilTag()) {
+            double tx = limelightLocalizer.getTx();
+            headingError = Math.toRadians(-tx);
+            omega = Math.max(-1.0, Math.min(1.0, kP * headingError));
+            tagTargeted = true;
+        } else if (driveSubsystem != null) {
+            // Fallback to field pose heading calculation if tag is not currently visible
+            Pose robotPose = (robotPoseSupplier != null) ? robotPoseSupplier.get() : driveSubsystem.getPose();
+            Pose targetPose = (targetPoseSupplier != null) ? targetPoseSupplier.get() : Constants.Target.getTargetForPose(robotPose, alliance);
 
-        lastTargetInfo = NewtonRaphsonShooterSolver.calculateTargeting(
-                robotPose,
-                new Pose(0, 0, 0),
-                targetPose,
-                Constants.Shooter.distanceFromTagToSpeed,
-                Constants.Shooter.distanceFromTagToTimeOfFlight
-        );
+            if (robotPose != null && targetPose != null) {
+                double dx = targetPose.getX() - robotPose.getX();
+                double dy = targetPose.getY() - robotPose.getY();
+                double targetHeading = Math.atan2(dy, dx);
+                headingError = normalizeAngle(targetHeading - robotPose.getHeading());
+                omega = Math.max(-1.0, Math.min(1.0, kP * headingError));
+            }
+        }
 
-        double targetHeading = lastTargetInfo.getTargetHeading();
-        double currentHeading = robotPose.getHeading();
+        double x = (driverXSupplier != null) ? driverXSupplier.getAsDouble() : 0.0;
+        double y = (driverYSupplier != null) ? driverYSupplier.getAsDouble() : 0.0;
 
-        // Calculate normalized heading error in [-PI, PI]
-        double headingError = normalizeAngle(targetHeading - currentHeading);
-
-        // Calculate turning velocity power (omega)
-        double omega = Math.max(-1.0, Math.min(1.0, kP * headingError));
-
-        double x = driverXSupplier.getAsDouble();
-        double y = driverYSupplier.getAsDouble();
-
-        driveSubsystem.driveFieldCentric(x, y, omega);
+        if (driveSubsystem != null) {
+            driveSubsystem.driveFieldCentric(x, y, omega);
+        }
 
         if (telemetry != null) {
-            telemetry.addData("Aim Target Heading (rad)", targetHeading);
-            telemetry.addData("Aim Current Heading (rad)", currentHeading);
-            telemetry.addData("Aim Heading Error (rad)", headingError);
-            telemetry.addData("Aim Virt Target X", lastTargetInfo.getVirtualTargetPose().getX());
-            telemetry.addData("Aim Virt Target Y", lastTargetInfo.getVirtualTargetPose().getY());
+            telemetry.addData("PointToTarget Tag Targeted", tagTargeted);
+            telemetry.addData("PointToTarget Heading Error (deg)", Math.toDegrees(headingError));
+            telemetry.addData("PointToTarget Omega", omega);
         }
     }
 
@@ -140,12 +131,10 @@ public class PointToTargetCommand extends CommandBase {
         return normalized;
     }
 
-    public ShootingTargetInfo getLastTargetInfo() {
-        return lastTargetInfo;
-    }
-
     @Override
     public void end(boolean interrupted) {
-        driveSubsystem.driveFieldCentric(0, 0, 0);
+        if (driveSubsystem != null) {
+            driveSubsystem.driveFieldCentric(0, 0, 0);
+        }
     }
 }

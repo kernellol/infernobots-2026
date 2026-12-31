@@ -22,8 +22,6 @@ import java.util.function.Supplier;
  * CommandGroup that combines PointToVirtualTargetCommand and ShootCommand in parallel.
  * Automatically aims the drivebase at the appropriate Hive target based on field side while calculating
  * target shooter speed using Intermaps / Newton-Raphson solver and executing ShootCommand.
- * Evaluates toShootSupplier combining driver shoot input and pointing alignment check.
- * Switches Limelight pipeline to 1 when active, and back to 0 when finished.
  */
 public class ShootOnTheMoveCommand extends ParallelCommandGroup {
 
@@ -42,7 +40,6 @@ public class ShootOnTheMoveCommand extends ParallelCommandGroup {
             Telemetry telemetry,
             MyRobot.Alliance alliance
     ) {
-        // DoubleSupplier calculating dynamic target shooter speed from Intermaps & Newton-Raphson solver
         DoubleSupplier targetSpeedSupplier = () -> {
             Pose robotPose = robotPoseSupplier.get();
             Pose robotVelocity = robotVelocitySupplier.get();
@@ -62,7 +59,6 @@ public class ShootOnTheMoveCommand extends ParallelCommandGroup {
             return targetInfo.getTargetShooterSpeed();
         };
 
-        // BooleanSupplier (toShootSupplier) checking if driver shoot input is active AND robot is pointed at target
         BooleanSupplier toShootSupplier = () -> {
             boolean driverShootReady = driverShootSupplier.getAsBoolean();
 
@@ -110,44 +106,6 @@ public class ShootOnTheMoveCommand extends ParallelCommandGroup {
         );
     }
 
-    private static double normalizeAngleStatic(double angle) {
-        double normalized = angle;
-        while (normalized > Math.PI) normalized -= 2 * Math.PI;
-        while (normalized < -Math.PI) normalized += 2 * Math.PI;
-        return normalized;
-    }
-
-    public ShootOnTheMoveCommand(
-            ShooterSubsystem shooterSubsystem,
-            DriveSubsystem driveSubsystem,
-            LimelightLocalizer limelightLocalizer,
-            Supplier<Pose> robotPoseSupplier,
-            Supplier<Pose> robotVelocitySupplier,
-            Supplier<Pose> targetPoseSupplier,
-            DoubleSupplier driverXSupplier,
-            DoubleSupplier driverYSupplier,
-            DoubleSupplier transferPowerSupplier,
-            double speedTolerance,
-            Telemetry telemetry,
-            MyRobot.Alliance alliance
-    ) {
-        this(
-                shooterSubsystem,
-                driveSubsystem,
-                limelightLocalizer,
-                robotPoseSupplier,
-                robotVelocitySupplier,
-                targetPoseSupplier,
-                driverXSupplier,
-                driverYSupplier,
-                transferPowerSupplier,
-                () -> true,
-                speedTolerance,
-                telemetry,
-                alliance
-        );
-    }
-
     public ShootOnTheMoveCommand(
             ShooterSubsystem shooterSubsystem,
             DriveSubsystem driveSubsystem,
@@ -184,28 +142,16 @@ public class ShootOnTheMoveCommand extends ParallelCommandGroup {
             Telemetry telemetry,
             MyRobot.Alliance alliance
     ) {
-        this(shooterSubsystem, driveSubsystem, limelightLocalizer, driverXSupplier, driverYSupplier, () -> true, telemetry, alliance);
-    }
-
-    public ShootOnTheMoveCommand(
-            ShooterSubsystem shooterSubsystem,
-            DriveSubsystem driveSubsystem,
-            DoubleSupplier driverXSupplier,
-            DoubleSupplier driverYSupplier,
-            BooleanSupplier driverShootSupplier,
-            MyRobot.Alliance alliance
-    ) {
-        this(shooterSubsystem, driveSubsystem, null, driverXSupplier, driverYSupplier, driverShootSupplier, null, alliance);
-    }
-
-    public ShootOnTheMoveCommand(
-            ShooterSubsystem shooterSubsystem,
-            DriveSubsystem driveSubsystem,
-            DoubleSupplier driverXSupplier,
-            DoubleSupplier driverYSupplier,
-            MyRobot.Alliance alliance
-    ) {
-        this(shooterSubsystem, driveSubsystem, driverXSupplier, driverYSupplier, () -> true, alliance);
+        this(
+                shooterSubsystem,
+                driveSubsystem,
+                limelightLocalizer,
+                driverXSupplier,
+                driverYSupplier,
+                () -> true,
+                telemetry,
+                alliance
+        );
     }
 
     public ShootOnTheMoveCommand(
@@ -213,6 +159,27 @@ public class ShootOnTheMoveCommand extends ParallelCommandGroup {
             DriveSubsystem driveSubsystem,
             MyRobot.Alliance alliance
     ) {
-        this(shooterSubsystem, driveSubsystem, () -> 0.0, () -> 0.0, () -> true, alliance);
+        this(
+                shooterSubsystem,
+                driveSubsystem,
+                null,
+                driveSubsystem::getPose,
+                () -> new Pose(0, 0, 0),
+                () -> Constants.Target.getTargetForPose(driveSubsystem.getPose(), alliance),
+                () -> 0.0,
+                () -> 0.0,
+                () -> 1.0,
+                () -> true,
+                50.0,
+                null,
+                alliance
+        );
+    }
+
+    private static double normalizeAngleStatic(double angle) {
+        double normalized = angle;
+        while (normalized > Math.PI) normalized -= 2 * Math.PI;
+        while (normalized < -Math.PI) normalized += 2 * Math.PI;
+        return normalized;
     }
 }

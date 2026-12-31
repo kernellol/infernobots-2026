@@ -19,8 +19,8 @@ import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
+import org.firstinspires.ftc.teamcode.commandGroups.PointAndShootIfSeesTagCommand;
 import org.firstinspires.ftc.teamcode.commands.IntakeCommand;
-import org.firstinspires.ftc.teamcode.commands.ShootIfSeesTagCommand;
 import org.firstinspires.ftc.teamcode.subsystems.DriveSubsystem;
 
 import java.util.ArrayList;
@@ -54,7 +54,7 @@ public class Auton extends LinearOpMode {
     public static StartLocation startLocation = StartLocation.LEFT;
     public static boolean trustPartner = true; // Toggle: true = shared auton, false = solo full auton
 
-    // How long each shooting step lasts before driving on. ShootIfSeesTagCommand never finishes
+    // How long each shooting step lasts before driving on. PointAndShootIfSeesTagCommand never finishes
     // by itself, so without this limit auton stays at the first shooting spot forever.
     public static long shootTimeoutMs = 4000;
 
@@ -415,7 +415,7 @@ public class Auton extends LinearOpMode {
             return new ParallelCommandGroup(
                     new SequentialCommandGroup(
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
+                            new PointAndShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
                             new InstantCommand(() -> intakePower = intakePickupPower),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
@@ -424,7 +424,7 @@ public class Auton extends LinearOpMode {
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(4)),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(5)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
+                            new PointAndShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(6))
                     ),
                     new IntakeCommand(robotContext.intakeSubsystem, () -> intakePower)
@@ -442,14 +442,14 @@ public class Auton extends LinearOpMode {
             return new ParallelCommandGroup(
                     new SequentialCommandGroup(
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(0)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
+                            new PointAndShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(1)),
                             new InstantCommand(() -> intakePower = intakePickupPower),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(2)),
                             new WaitCommand(pickupPauseMs),
                             new InstantCommand(() -> intakePower = intakeIdlePower),
                             new FollowPathCommand(robotContext.driveSubsystem, follower, pedroPaths.get(3)),
-                            new ShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs)
+                            new PointAndShootIfSeesTagCommand(robotContext.shooterSubsystem, robotContext.driveSubsystem, limelightLocalizer, robotContext.getAlliance()).withTimeout(shootTimeoutMs)
                     ),
                     new IntakeCommand(robotContext.intakeSubsystem, () -> intakePower)
             );
