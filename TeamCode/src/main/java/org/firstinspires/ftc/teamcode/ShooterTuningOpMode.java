@@ -133,7 +133,7 @@ public class ShooterTuningOpMode extends LinearOpMode {
             // Run shooter motor at targetSpeed when right trigger or bumper is pressed
             if (gamepad1.right_trigger > 0.1 || gamepad1.right_bumper) {
                 robotContext.shooterSubsystem.setVelocity(targetSpeed);
-                if (robotContext.shooterSubsystem.isAtTargetVelocity(100.0) || gamepad1.right_trigger > 0.8) {
+                if (robotContext.shooterSubsystem.isAtTargetVelocity(100.0)) {
                     robotContext.shooterSubsystem.setTransferPower(1.0);
                 } else {
                     robotContext.shooterSubsystem.setTransferPower(0.0);

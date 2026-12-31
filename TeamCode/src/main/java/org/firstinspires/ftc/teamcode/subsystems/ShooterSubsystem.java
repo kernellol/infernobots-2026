@@ -6,7 +6,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
-import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.teamcode.Constants;
 
 public class ShooterSubsystem implements Subsystem {
     private final DcMotorEx shooterMotor;
@@ -17,6 +17,7 @@ public class ShooterSubsystem implements Subsystem {
         this.shooterMotor = hardwareMap.get(DcMotorEx.class, "shooterMotor");
         this.shooterMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         this.shooterMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        this.shooterMotor.setVelocityPIDFCoefficients(Constants.Shooter.pidfCoefficients.p, Constants.Shooter.pidfCoefficients.i, Constants.Shooter.pidfCoefficients.d, Constants.Shooter.pidfCoefficients.f);
         transferMotor = hardwareMap.get(DcMotorEx.class, "transferMotor");
         transferMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         transferMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);

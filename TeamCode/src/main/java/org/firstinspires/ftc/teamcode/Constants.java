@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
 import com.pedropathing.geometry.Pose;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
 public class Constants {
     public static class Conversions {
@@ -57,6 +58,9 @@ public class Constants {
         // Empty Intermaps for distance -> shooting speed and distance -> time of flight
         public static Intermap distanceToSpeed = new Intermap();
         public static Intermap distanceToTimeOfFlight = new Intermap();
+
+        // PIDF coefficients for velocity-controlled shooter flywheel
+        public static PIDFCoefficients pidfCoefficients = new PIDFCoefficients(10.0, 2, 0.1, 10);
 
         // Fallback values if Intermaps are unpopulated
         public static double defaultSpeed = 2200.0; // ticks/sec
