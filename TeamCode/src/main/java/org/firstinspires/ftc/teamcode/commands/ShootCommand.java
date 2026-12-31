@@ -11,7 +11,7 @@ import java.util.function.DoubleSupplier;
 /**
  * Basic ShootCommand that spins up the shooter motor to a target velocity.
  * When the shooter motor reaches the target speed (within a specified tolerance)
- * AND optional condition (e.g., pointed at target) is met, it turns on the transfer motor.
+ * AND toShootSupplier is true, it turns on the transfer motor.
  * Switches Limelight to pipeline 1 when shooting, and back to 0 when finished.
  */
 public class ShootCommand extends CommandBase {
@@ -19,25 +19,25 @@ public class ShootCommand extends CommandBase {
     private final LimelightLocalizer limelightLocalizer;
     private final DoubleSupplier targetSpeedSupplier;
     private final DoubleSupplier transferPowerSupplier;
-    private final BooleanSupplier isPointedSupplier;
+    private final BooleanSupplier toShootSupplier;
     private final double speedTolerance;
 
     /**
-     * Full constructor including LimelightLocalizer and pointing/alignment condition.
+     * Full constructor including LimelightLocalizer and toShootSupplier condition.
      */
     public ShootCommand(
             ShooterSubsystem shooterSubsystem,
             LimelightLocalizer limelightLocalizer,
             DoubleSupplier targetSpeedSupplier,
             DoubleSupplier transferPowerSupplier,
-            BooleanSupplier isPointedSupplier,
+            BooleanSupplier toShootSupplier,
             double speedTolerance
     ) {
         this.shooterSubsystem = shooterSubsystem;
         this.limelightLocalizer = limelightLocalizer;
         this.targetSpeedSupplier = targetSpeedSupplier;
         this.transferPowerSupplier = transferPowerSupplier;
-        this.isPointedSupplier = isPointedSupplier != null ? isPointedSupplier : () -> true;
+        this.toShootSupplier = toShootSupplier != null ? toShootSupplier : () -> true;
         this.speedTolerance = speedTolerance;
         addRequirements(shooterSubsystem);
     }
@@ -46,10 +46,10 @@ public class ShootCommand extends CommandBase {
             ShooterSubsystem shooterSubsystem,
             DoubleSupplier targetSpeedSupplier,
             DoubleSupplier transferPowerSupplier,
-            BooleanSupplier isPointedSupplier,
+            BooleanSupplier toShootSupplier,
             double speedTolerance
     ) {
-        this(shooterSubsystem, null, targetSpeedSupplier, transferPowerSupplier, isPointedSupplier, speedTolerance);
+        this(shooterSubsystem, null, targetSpeedSupplier, transferPowerSupplier, toShootSupplier, speedTolerance);
     }
 
     public ShootCommand(
@@ -117,9 +117,9 @@ public class ShootCommand extends CommandBase {
 
         double transferPower = transferPowerSupplier.getAsDouble();
         boolean speedReady = shooterSubsystem.isAtTargetVelocity(speedTolerance);
-        boolean pointedReady = isPointedSupplier.getAsBoolean();
+        boolean toShootReady = toShootSupplier.getAsBoolean();
 
-        if (speedReady && pointedReady) {
+        if (speedReady && toShootReady) {
             shooterSubsystem.setTransferPower(transferPower);
         } else {
             shooterSubsystem.setTransferPower(0.0);

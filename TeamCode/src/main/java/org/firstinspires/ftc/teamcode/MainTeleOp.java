@@ -12,6 +12,7 @@ import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
+import org.firstinspires.ftc.teamcode.commandGroups.ShootOnTheMoveCommand;
 import org.firstinspires.ftc.teamcode.commands.IntakeCommand;
 import org.firstinspires.ftc.teamcode.commands.TransferCommand;
 
@@ -21,9 +22,6 @@ public class MainTeleOp extends LinearOpMode {
     StateMachine stateMachine;
 
     public static LimelightLocalizer limelightLocalizer;
-
-    private boolean shooterFlywheelOn = false;
-    private boolean lastA2 = false;
 
     @Override
     public void runOpMode() {
@@ -62,9 +60,24 @@ public class MainTeleOp extends LinearOpMode {
                 )
         );
 
-        // Gamepad 2: Operator Outtake Control (Square Button / Left Button - Reverse at full power)
+        // Gamepad 2: Operator Outtake Control (Square Button - Reverse at full power)
         new Trigger(() -> gamepad2.square)
                 .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> -1.0));
+
+        // Gamepad 2 X / Cross Button: Triggers ShootOnTheMoveCommand while held
+        new Trigger(() -> gamepad2.x)
+                .whileActiveContinuous(
+                        new ShootOnTheMoveCommand(
+                                robotContext.shooterSubsystem,
+                                robotContext.driveSubsystem,
+                                limelightLocalizer,
+                                () -> Math.pow(gamepad1.left_stick_x, 3),
+                                () -> Math.pow(-gamepad1.left_stick_y, 3),
+                                () -> gamepad2.right_trigger > 0.2, // Right trigger is driverShootSupplier
+                                telemetry,
+                                robotContext.getAlliance()
+                        )
+                );
 
         new Trigger(() -> gamepad2.right_trigger > 0.2)
                 .whileActiveContinuous(new TransferCommand(robotContext.shooterSubsystem, () -> 1.0));
@@ -91,19 +104,19 @@ public class MainTeleOp extends LinearOpMode {
             CommandScheduler.getInstance().run();
 
             // Gamepad 2 Cross / A Button (Bottom Button) Edge Detection: Toggle Shooter Flywheel ON / OFF
-            boolean currentA2 = gamepad2.a;
-            if (currentA2 && !lastA2) {
-                shooterFlywheelOn = !shooterFlywheelOn;
-            }
-            lastA2 = currentA2;
+//            boolean currentA2 = gamepad2.a;
+//            if (currentA2 && !lastA2) {
+//                shooterFlywheelOn = !shooterFlywheelOn;
+//            }
+//            lastA2 = currentA2;
+//
+//            // Shooter Flywheel Control
+//            if (shooterFlywheelOn) {
+//                robotContext.shooterSubsystem.setVelocity(2000.0);
+//            } else {
+//                robotContext.shooterSubsystem.stopShooter();
+//            }
 
-            // Shooter Flywheel Control
-            if (shooterFlywheelOn) {
-                robotContext.shooterSubsystem.setVelocity(2000.0);
-            } else {
-                robotContext.shooterSubsystem.stopShooter();
-            }
-            
             if (stateMachine != null) {
                 stateMachine.step();
             }
@@ -134,7 +147,6 @@ public class MainTeleOp extends LinearOpMode {
                 telemetry.addData("Active Pipeline", limelightLocalizer.getCurrentPipeline());
                 telemetry.addData("Limelight Confidence", limelightLocalizer.getConfidence());
             }
-            telemetry.addData("Shooter Flywheel Toggled", shooterFlywheelOn ? "ON (4000 ticks/s)" : "OFF");
             telemetry.addData("shooter speed", robotContext.shooterSubsystem.getVelocity());
             telemetry.addData("target shooter speed", robotContext.shooterSubsystem.getTargetVelocity());
 

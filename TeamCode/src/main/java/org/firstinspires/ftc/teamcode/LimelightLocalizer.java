@@ -90,6 +90,17 @@ public class LimelightLocalizer {
     }
 
     /**
+     * Calculates direct distance to the detected AprilTag in inches.
+     */
+    public double getDistanceFromTagInches() {
+        return getTargetDistanceInches();
+    }
+
+    public double getDistanceFromTag() {
+        return getDistanceFromTagInches();
+    }
+
+    /**
      * Returns horizontal offset angle (tx) in degrees to the target center.
      */
     public double getTx() {
@@ -114,6 +125,21 @@ public class LimelightLocalizer {
         if (limelight == null) return false;
         LLResult result = limelight.getLatestResult();
         return result != null && result.isValid() && result.getFiducialResults() != null && !result.getFiducialResults().isEmpty();
+    }
+
+    /**
+     * Checks if an AprilTag is detected AND its horizontal offset angle (tx) is within a specified angular tolerance of screen center.
+     *
+     * @param maxTxDegrees Maximum allowed horizontal angular offset from center in degrees (e.g. 5.0).
+     * @return true if an AprilTag is seen and |tx| <= maxTxDegrees.
+     */
+    public boolean isTagCenteredHorizontally(double maxTxDegrees) {
+        if (!seesAprilTag()) return false;
+        return Math.abs(getTx()) <= maxTxDegrees;
+    }
+
+    public boolean isTagCenteredHorizontally() {
+        return isTagCenteredHorizontally(5.0);
     }
 
     /**

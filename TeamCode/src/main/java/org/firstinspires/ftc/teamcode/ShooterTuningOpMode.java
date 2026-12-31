@@ -5,8 +5,10 @@ import com.arcrobotics.ftclib.command.RunCommand;
 import com.arcrobotics.ftclib.command.button.Trigger;
 import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.geometry.Pose;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
 import org.firstinspires.ftc.teamcode.commands.IntakeCommand;
 
@@ -21,8 +23,38 @@ public class ShooterTuningOpMode extends LinearOpMode {
     public static double SPEED_INCREMENT_FINE = 25.0; // Ticks/sec step for Triangle / X
     public static double SPEED_INCREMENT_COARSE = 100.0; // Ticks/sec step for DPad Up / Down
 
+    // Live shooter PIDF. Change with gamepad 2 or in Panels; no reinstall needed.
+    public static double shooterP = Constants.Shooter.pidfCoefficients.p;
+    public static double shooterI = Constants.Shooter.pidfCoefficients.i;
+    public static double shooterD = Constants.Shooter.pidfCoefficients.d;
+    public static double shooterF = Constants.Shooter.pidfCoefficients.f;
+    public static double P_STEP = 0.1;
+    public static double F_STEP = 0.5;
+
+    public static LimelightLocalizer limelightLocalizer;
+
+    // Last values sent to the motor, and what the motor said it is using
+    private double sentP, sentI, sentD, sentF;
+    private PIDFCoefficients motorPIDF;
+
+    private boolean lastPUp = false;
+    private boolean lastPDown = false;
+    private boolean lastFUp = false;
+    private boolean lastFDown = false;
+
     private double targetSpeed = Constants.Shooter.defaultSpeed;
-    private final List<Double> savedSpeeds = new ArrayList<>();
+
+    private static class SavedPoint {
+        final double distance;
+        final double speed;
+
+        SavedPoint(double distance, double speed) {
+            this.distance = distance;
+            this.speed = speed;
+        }
+    }
+
+    private final List<SavedPoint> savedPoints = new ArrayList<>();
 
     private boolean lastTriangle = false;
     private boolean lastX = false;
@@ -60,8 +92,28 @@ public class ShooterTuningOpMode extends LinearOpMode {
                 )
         );
 
+        robotContext.intakeSubsystem.setDefaultCommand(
+                new IntakeCommand(
+                        robotContext.intakeSubsystem,
+                        () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad1.left_trigger
+                )
+        );
+
+        new Trigger(() -> gamepad1.x)
+                .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> -1.0));
+
         Pose startingPose = new Pose(0, 0, Math.PI / 2);
         robotContext.driveSubsystem.setStartingPose(startingPose);
+
+        applyPIDF(robotContext);
+
+        try {
+            limelightLocalizer = new LimelightLocalizer(hardwareMap.get(Limelight3A.class, "limelight"));
+            limelightLocalizer.setPipeline(1); // Pipeline 1 for targeting / shooting
+            limelightLocalizer.start();
+        } catch (Exception e) {
+            limelightLocalizer = null;
+        }
 
         telemetry.addData("Status", "Initialized. Press START to tune shooter speed.");
         telemetry.update();
@@ -73,19 +125,12 @@ public class ShooterTuningOpMode extends LinearOpMode {
         while (opModeIsActive()) {
             CommandScheduler.getInstance().run();
 
-            robotContext.intakeSubsystem.setDefaultCommand(
-                    new IntakeCommand(
-                            robotContext.intakeSubsystem,
-                            () -> (1 - manualIntakeControlFactor) + (manualIntakeControlFactor) * gamepad1.left_trigger
-                    )
-            );
-
-            new Trigger(() -> gamepad1.x)
-                    .whileActiveContinuous(new IntakeCommand(robotContext.intakeSubsystem, () -> -1.0));
+            double distanceToTag = (limelightLocalizer != null) ? limelightLocalizer.getDistanceFromTagInches() : 0.0;
+            boolean seesTag = (limelightLocalizer != null) && limelightLocalizer.seesAprilTag();
 
             // Button edge detection for speed adjustments
             boolean currentTriangle = gamepad1.triangle;
-            boolean currentX = gamepad1.x;
+            boolean currentX = gamepad1.cross; // not gamepad1.x: that is the Square button on a PlayStation controller
             boolean currentDpadUp = gamepad1.dpad_up;
             boolean currentDpadDown = gamepad1.dpad_down;
             boolean currentSquare = gamepad1.square;
@@ -111,16 +156,19 @@ public class ShooterTuningOpMode extends LinearOpMode {
                 targetSpeed = Math.max(0, targetSpeed - SPEED_INCREMENT_COARSE);
             }
 
-            // Square: Save current target speed into separate list
+            // Square: Save current AprilTag distance and target speed
             if (currentSquare && !lastSquare) {
-                savedSpeeds.add(targetSpeed);
-                telemetry.log().add(String.format(Locale.US, "SAVED SPEED #%d: %.1f ticks/s", savedSpeeds.size(), targetSpeed));
+                savedPoints.add(new SavedPoint(distanceToTag, targetSpeed));
+                Constants.Shooter.distanceFromTagToSpeed.add(distanceToTag, targetSpeed);
+                String codeSnippet = String.format(Locale.US, "distanceFromTagToSpeed.add(%.2f, %.1f);", distanceToTag, targetSpeed);
+                telemetry.log().add("SAVED POINT #" + savedPoints.size() + ": " + codeSnippet);
             }
 
-            // Circle: Clear saved speeds list
+            // Circle: Clear saved points list
             if (currentCircle && !lastCircle) {
-                savedSpeeds.clear();
-                telemetry.log().add("Cleared all saved speeds.");
+                savedPoints.clear();
+                Constants.Shooter.distanceFromTagToSpeed.clear();
+                telemetry.log().add("Cleared all saved Intermap points.");
             }
 
             lastTriangle = currentTriangle;
@@ -129,6 +177,35 @@ public class ShooterTuningOpMode extends LinearOpMode {
             lastDpadDown = currentDpadDown;
             lastSquare = currentSquare;
             lastCircle = currentCircle;
+
+            // Gamepad 2: live PIDF changes
+            boolean pUp = gamepad2.dpad_right;
+            boolean pDown = gamepad2.dpad_left;
+            boolean fUp = gamepad2.dpad_up;
+            boolean fDown = gamepad2.dpad_down;
+            if (pUp && !lastPUp) shooterP += P_STEP;
+            if (pDown && !lastPDown) shooterP = Math.max(0, shooterP - P_STEP);
+            if (fUp && !lastFUp) shooterF += F_STEP;
+            if (fDown && !lastFDown) shooterF = Math.max(0, shooterF - F_STEP);
+            if (gamepad2.circle) {
+                shooterI = 0;
+                shooterD = 0;
+            }
+            if (gamepad2.triangle) {
+                shooterP = 1.2;
+                shooterI = 0;
+                shooterD = 0;
+                shooterF = 11.7;
+            }
+            lastPUp = pUp;
+            lastPDown = pDown;
+            lastFUp = fUp;
+            lastFDown = fDown;
+
+            // Only talk to the motor when a value changed (from the gamepad or from Panels)
+            if (shooterP != sentP || shooterI != sentI || shooterD != sentD || shooterF != sentF) {
+                applyPIDF(robotContext);
+            }
 
             // Run shooter motor at targetSpeed when right trigger or bumper is pressed
             if (gamepad1.right_trigger > 0.1 || gamepad1.right_bumper) {
@@ -146,25 +223,44 @@ public class ShooterTuningOpMode extends LinearOpMode {
             telemetry.addData("=== SHOOTER TUNING ===", "");
             telemetry.addData("Target Speed (ticks/s)", "%.1f", targetSpeed);
             telemetry.addData("Actual Speed (ticks/s)", "%.1f", robotContext.shooterSubsystem.getVelocity());
+            telemetry.addData("Distance to AprilTag", seesTag ? String.format(Locale.US, "%.2f in", distanceToTag) : "No Tag Detected");
             telemetry.addData("Shooter At Speed", robotContext.shooterSubsystem.isAtTargetVelocity(100.0));
+            telemetry.addData("PIDF asked for", "P %.2f  I %.2f  D %.2f  F %.2f", shooterP, shooterI, shooterD, shooterF);
+            telemetry.addData("PIDF motor is using", motorPIDF == null ? "unknown"
+                    : String.format(Locale.US, "P %.2f  I %.2f  D %.2f  F %.2f", motorPIDF.p, motorPIDF.i, motorPIDF.d, motorPIDF.f));
             telemetry.addData("--- CONTROLS ---", "");
+            telemetry.addData("Gamepad 2 DPad Up / Down", "F +/- %.1f", F_STEP);
+            telemetry.addData("Gamepad 2 DPad Right / Left", "P +/- %.1f", P_STEP);
+            telemetry.addData("Gamepad 2 Circle", "Set I and D to 0");
+            telemetry.addData("Gamepad 2 Triangle", "Load starting PIDF (1.2, 0, 0, 11.7)");
             telemetry.addData("Triangle / X", "+/- %.0f ticks/s", SPEED_INCREMENT_FINE);
             telemetry.addData("DPad Up / Down", "+/- %.0f ticks/s", SPEED_INCREMENT_COARSE);
             telemetry.addData("Right Trigger / Bumper", "Run Shooter & Transfer");
-            telemetry.addData("Square", "Save Current Speed to List");
-            telemetry.addData("Circle", "Clear Saved Speeds List");
+            telemetry.addData("Square", "Save Current Point (Tag Dist, Speed)");
+            telemetry.addData("Circle", "Clear Saved Points");
 
-            // Display all saved speeds in separate list
-            telemetry.addData("--- SAVED SPEEDS ---", "");
-            if (savedSpeeds.isEmpty()) {
-                telemetry.addData("Saved Speeds", "No speeds recorded yet. Press Square to save.");
+            // Display all saved points with code snippets
+            telemetry.addData("--- SAVED INTERMAP POINTS ---", "");
+            if (savedPoints.isEmpty()) {
+                telemetry.addData("Saved Points", "No points recorded yet. Press Square to save.");
             } else {
-                for (int i = 0; i < savedSpeeds.size(); i++) {
-                    telemetry.addData(String.format(Locale.US, "Speed #%d", i + 1), "%.1f ticks/s", savedSpeeds.get(i));
+                for (int i = 0; i < savedPoints.size(); i++) {
+                    SavedPoint pt = savedPoints.get(i);
+                    telemetry.addData(String.format(Locale.US, "Point #%d", i + 1), "TagDist: %.2f in -> Speed: %.1f | Code: distanceFromTagToSpeed.add(%.2f, %.1f);", pt.distance, pt.speed, pt.distance, pt.speed);
                 }
             }
 
             telemetry.update();
         }
+    }
+
+    /** Sends the current PIDF values to the motor, then reads back what the motor is using. */
+    private void applyPIDF(MyRobot robotContext) {
+        robotContext.shooterSubsystem.setPIDF(shooterP, shooterI, shooterD, shooterF);
+        sentP = shooterP;
+        sentI = shooterI;
+        sentD = shooterD;
+        sentF = shooterF;
+        motorPIDF = robotContext.shooterSubsystem.getPIDF();
     }
 }

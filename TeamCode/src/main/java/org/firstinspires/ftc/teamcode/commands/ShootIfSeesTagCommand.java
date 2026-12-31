@@ -11,21 +11,55 @@ import org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem;
 import org.firstinspires.ftc.teamcode.targetingUtils.NewtonRaphsonShooterSolver;
 import org.firstinspires.ftc.teamcode.targetingUtils.ShootingTargetInfo;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
 
 /**
  * ShootIfSeesTagCommand:
- * Checks if Limelight sees an AprilTag. If an AprilTag is detected,
- * calculates proper shooter speed for current distance (assuming stationary robot velocity)
- * and runs transfer motor once flywheel reaches speed.
+ * Uses ShootCommand directly, supplying toShootSupplier as limelightLocalizer.isTagCenteredHorizontally().
+ * Calculates static distance-based shooter speed for current pose and runs transfer when at speed and AprilTag is centered horizontally.
  */
 public class ShootIfSeesTagCommand extends CommandBase {
-    private final ShooterSubsystem shooterSubsystem;
-    private final DriveSubsystem driveSubsystem;
-    private final LimelightLocalizer limelightLocalizer;
-    private final MyRobot.Alliance alliance;
-    private final DoubleSupplier transferPowerSupplier;
-    private final double speedTolerance;
+    private final ShootCommand internalShootCommand;
+
+    public ShootIfSeesTagCommand(
+            ShooterSubsystem shooterSubsystem,
+            DriveSubsystem driveSubsystem,
+            LimelightLocalizer limelightLocalizer,
+            MyRobot.Alliance alliance,
+            DoubleSupplier transferPowerSupplier,
+            double speedTolerance,
+            double maxTxDegrees
+    ) {
+        BooleanSupplier tagCenteredSupplier = () -> limelightLocalizer != null && limelightLocalizer.isTagCenteredHorizontally(maxTxDegrees);
+
+        DoubleSupplier staticSpeedSupplier = () -> {
+            Pose robotPose = (driveSubsystem != null) ? driveSubsystem.getPose() : new Pose(0, 0, 0);
+            if (robotPose == null) robotPose = new Pose(0, 0, 0);
+
+            Pose targetPose = Constants.Target.getTargetForPose(robotPose, alliance);
+
+            ShootingTargetInfo targetInfo = NewtonRaphsonShooterSolver.calculateTargeting(
+                    robotPose,
+                    new Pose(0, 0, 0), // Stationary velocity assumption
+                    targetPose,
+                    Constants.Shooter.distanceFromTagToSpeed,
+                    Constants.Shooter.distanceFromTagToTimeOfFlight
+            );
+            return targetInfo.getTargetShooterSpeed();
+        };
+
+        this.internalShootCommand = new ShootCommand(
+                shooterSubsystem,
+                limelightLocalizer,
+                staticSpeedSupplier,
+                transferPowerSupplier,
+                tagCenteredSupplier,
+                speedTolerance
+        );
+
+        addRequirements(shooterSubsystem);
+    }
 
     public ShootIfSeesTagCommand(
             ShooterSubsystem shooterSubsystem,
@@ -35,14 +69,7 @@ public class ShootIfSeesTagCommand extends CommandBase {
             DoubleSupplier transferPowerSupplier,
             double speedTolerance
     ) {
-        this.shooterSubsystem = shooterSubsystem;
-        this.driveSubsystem = driveSubsystem;
-        this.limelightLocalizer = limelightLocalizer;
-        this.alliance = alliance;
-        this.transferPowerSupplier = transferPowerSupplier;
-        this.speedTolerance = speedTolerance;
-
-        addRequirements(shooterSubsystem);
+        this(shooterSubsystem, driveSubsystem, limelightLocalizer, alliance, transferPowerSupplier, speedTolerance, 5.0);
     }
 
     public ShootIfSeesTagCommand(
@@ -51,53 +78,21 @@ public class ShootIfSeesTagCommand extends CommandBase {
             LimelightLocalizer limelightLocalizer,
             MyRobot.Alliance alliance
     ) {
-        this(shooterSubsystem, driveSubsystem, limelightLocalizer, alliance, () -> 1.0, 100.0);
+        this(shooterSubsystem, driveSubsystem, limelightLocalizer, alliance, () -> 1.0, 100.0, 5.0);
     }
 
     @Override
     public void initialize() {
-        if (limelightLocalizer != null) {
-            limelightLocalizer.switchToShootingPipeline();
-        }
+        internalShootCommand.initialize();
     }
 
     @Override
     public void execute() {
-        boolean seesTag = (limelightLocalizer != null) && limelightLocalizer.seesAprilTag();
-
-        if (seesTag) {
-            Pose robotPose = (driveSubsystem != null) ? driveSubsystem.getPose() : new Pose(0, 0, 0);
-            if (robotPose == null) robotPose = new Pose(0, 0, 0);
-
-            Pose targetPose = Constants.Target.getTargetForPose(robotPose, alliance);
-
-            // Calculate static distance-based shooter speed (assuming zero robot velocity)
-            ShootingTargetInfo targetInfo = NewtonRaphsonShooterSolver.calculateTargeting(
-                    robotPose,
-                    new Pose(0, 0, 0), // Stationary velocity assumption
-                    targetPose,
-                    Constants.Shooter.distanceToSpeed,
-                    Constants.Shooter.distanceToTimeOfFlight
-            );
-
-            double targetSpeed = targetInfo.getTargetShooterSpeed();
-            shooterSubsystem.setVelocity(targetSpeed);
-
-            if (shooterSubsystem.isAtTargetVelocity(speedTolerance)) {
-                shooterSubsystem.setTransferPower(transferPowerSupplier.getAsDouble());
-            } else {
-                shooterSubsystem.setTransferPower(0.0);
-            }
-        } else {
-            shooterSubsystem.stop();
-        }
+        internalShootCommand.execute();
     }
 
     @Override
     public void end(boolean interrupted) {
-        shooterSubsystem.stop();
-        if (limelightLocalizer != null) {
-            limelightLocalizer.switchToLocalizationPipeline();
-        }
+        internalShootCommand.end(interrupted);
     }
 }

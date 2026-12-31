@@ -11,13 +11,13 @@ public class NewtonRaphsonShooterSolver {
     private static final double DELTA_T = 1e-4;
 
     /**
-     * Calculates targeting information for shooting on the move using the Newton-Raphson numerical method.
+     * Calculates targeting information using distance from AprilTags and Intermaps.
      *
      * @param robotPose     Current pose of the robot (x, y, heading)
      * @param robotVelocity Current velocity vector of the robot (vx, vy, omega)
      * @param targetPose    Position of the goal/target (x, y)
-     * @param speedLut      Intermap mapping target distance to flywheel speed
-     * @param tofLut        Intermap mapping target distance to projectile time of flight
+     * @param speedLut      Intermap mapping distance from AprilTag to flywheel speed
+     * @param tofLut        Intermap mapping distance from AprilTag to projectile time of flight
      * @return ShootingTargetInfo containing aiming heading, required speed, virtual distance, and time of flight
      */
     public static ShootingTargetInfo calculateTargeting(
@@ -72,10 +72,24 @@ public class NewtonRaphsonShooterSolver {
         // Aiming heading angle
         double targetHeading = Math.atan2(virtDy, virtDx);
 
-        // Required shooter flywheel speed
+        // Required shooter flywheel speed from AprilTag distance Intermap
         double shooterSpeed = getSpeedForDistance(virtualDistance, speedLut);
 
         return new ShootingTargetInfo(targetHeading, shooterSpeed, virtualDistance, t, virtTargetPose);
+    }
+
+    public static ShootingTargetInfo calculateTargeting(
+            Pose robotPose,
+            Pose robotVelocity,
+            Pose targetPose
+    ) {
+        return calculateTargeting(
+                robotPose,
+                robotVelocity,
+                targetPose,
+                Constants.Shooter.distanceFromTagToSpeed,
+                Constants.Shooter.distanceFromTagToTimeOfFlight
+        );
     }
 
     private static double evaluateF(
@@ -106,10 +120,14 @@ public class NewtonRaphsonShooterSolver {
         return Constants.Shooter.defaultTimeOfFlight;
     }
 
-    private static double getSpeedForDistance(double dist, Intermap speedLut) {
+    public static double getSpeedForDistance(double dist, Intermap speedLut) {
         if (speedLut != null && !speedLut.isEmpty()) {
             return speedLut.get(dist);
         }
         return Constants.Shooter.defaultSpeed;
+    }
+
+    public static double getSpeedForDistance(double dist) {
+        return getSpeedForDistance(dist, Constants.Shooter.distanceFromTagToSpeed);
     }
 }

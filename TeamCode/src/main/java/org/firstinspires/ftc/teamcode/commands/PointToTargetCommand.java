@@ -106,8 +106,8 @@ public class PointToTargetCommand extends CommandBase {
                 robotPose,
                 new Pose(0, 0, 0),
                 targetPose,
-                Constants.Shooter.distanceToSpeed,
-                Constants.Shooter.distanceToTimeOfFlight
+                Constants.Shooter.distanceFromTagToSpeed,
+                Constants.Shooter.distanceFromTagToTimeOfFlight
         );
 
         double targetHeading = lastTargetInfo.getTargetHeading();

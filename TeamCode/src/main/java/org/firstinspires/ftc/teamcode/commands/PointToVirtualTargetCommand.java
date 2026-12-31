@@ -106,8 +106,8 @@ public class PointToVirtualTargetCommand extends CommandBase {
                 robotPose,
                 robotVelocity,
                 targetPose,
-                Constants.Shooter.distanceToSpeed,
-                Constants.Shooter.distanceToTimeOfFlight
+                Constants.Shooter.distanceFromTagToSpeed,
+                Constants.Shooter.distanceFromTagToTimeOfFlight
         );
 
         double targetHeading = lastTargetInfo.getTargetHeading();

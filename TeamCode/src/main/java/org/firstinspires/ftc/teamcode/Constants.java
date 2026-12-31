@@ -55,9 +55,11 @@ public class Constants {
     }
 
     public static class Shooter {
-        // Empty Intermaps for distance -> shooting speed and distance -> time of flight
-        public static Intermap distanceToSpeed = new Intermap();
-        public static Intermap distanceToTimeOfFlight = new Intermap();
+        // Intermaps for distance from AprilTag -> shooting speed and distance from AprilTag -> time of flight
+        public static Intermap distanceFromTagToSpeed = new Intermap(
+                new Intermap.KeyValuePair(48.0, 1400.0)
+        );
+        public static Intermap distanceFromTagToTimeOfFlight = new Intermap();
 
         // PIDF coefficients for velocity-controlled shooter flywheel
         public static PIDFCoefficients pidfCoefficients = new PIDFCoefficients(10.0, 2, 0.1, 10);

@@ -1,16 +1,66 @@
 package org.firstinspires.ftc.teamcode;
 
 import java.util.ArrayList;
+import java.util.List;
 
 public class Intermap {
+
+    public static class KeyValuePair {
+        public final double key;
+        public final double value;
+
+        public KeyValuePair(double key, double value) {
+            this.key = key;
+            this.value = value;
+        }
+    }
+
+    public static KeyValuePair pair(double key, double value) {
+        return new KeyValuePair(key, value);
+    }
+
     ArrayList<Double> keys = new ArrayList<>();
     ArrayList<Double> values = new ArrayList<>();
 
     public Intermap() {}
 
+    public Intermap(KeyValuePair... pairs) {
+        if (pairs != null) {
+            for (KeyValuePair p : pairs) {
+                if (p != null) {
+                    add(p.key, p.value);
+                }
+            }
+        }
+    }
+
+    public Intermap(List<Double> keys, List<Double> values) {
+        if (keys != null && values != null) {
+            int count = Math.min(keys.size(), values.size());
+            for (int i = 0; i < count; i++) {
+                add(keys.get(i), values.get(i));
+            }
+        }
+    }
+
+    public Intermap(double[] keys, double[] values) {
+        if (keys != null && values != null) {
+            int count = Math.min(keys.length, values.length);
+            for (int i = 0; i < count; i++) {
+                add(keys[i], values[i]);
+            }
+        }
+    }
+
     public void add(double k, double v) {
         keys.add(k);
         values.add(v);
+    }
+
+    public void add(KeyValuePair pair) {
+        if (pair != null) {
+            add(pair.key, pair.value);
+        }
     }
 
     public boolean isEmpty() {

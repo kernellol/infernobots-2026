@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
 import org.firstinspires.ftc.teamcode.Constants;
 
@@ -35,6 +36,16 @@ public class ShooterSubsystem implements Subsystem {
     public void setVelocity(double ticksPerSec) {
         this.targetVelocity = ticksPerSec;
         shooterMotor.setVelocity(ticksPerSec);
+    }
+
+    /** Sends new PIDF values to the shooter motor. Works while the program is running. */
+    public void setPIDF(double p, double i, double d, double f) {
+        shooterMotor.setVelocityPIDFCoefficients(p, i, d, f);
+    }
+
+    /** Asks the hub which PIDF values the shooter motor is really using. */
+    public PIDFCoefficients getPIDF() {
+        return shooterMotor.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
     }
 
     public double getVelocity() {
